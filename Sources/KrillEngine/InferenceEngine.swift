@@ -1167,6 +1167,7 @@ public final class InferenceEngine: @unchecked Sendable {
         // still tell you nothing about this request: the engine picks between
         // five builders, and only one of them is that call.
         var promptBuilder = "unknown"
+        var prependThinkingTag = false
         if isUnlimitedOCR, imageData != nil {
             // Base-view OCR prompt: [BOS] + 273 `<image>` tokens + instruction,
             // in the `plain` DeepSeek template (the instruction lands after the
@@ -1195,7 +1196,7 @@ public final class InferenceEngine: @unchecked Sendable {
             // an exotic Modelfile never hard-fails a request.
             promptBuilder = "modelfileTemplateOverride"
             promptTokensBuilt = tokenizer.encodeWithoutExtraBOS(rendered)
-        } else if thinkingExplicit,
+        } else if thinkingExplicit, archAdapter.tokenizerPrompt != .lfm3,
                   let thinking = tokenizer.enableThinkingPrompt(
                       messages: preparedMessages, on: effectiveThinking) {
             // Thinking was explicitly decided (flag or env) AND the template has an
@@ -1212,6 +1213,11 @@ public final class InferenceEngine: @unchecked Sendable {
             // `family == "..."` compares.
             promptBuilder = "\(archAdapter.tokenizerPrompt)"
             switch archAdapter.tokenizerPrompt {
+            case .lfm3:
+                prependThinkingTag = !thinkingExplicit || effectiveThinking
+                let prompt = KrillTokenizer.lfm3Prompt(
+                    messages: preparedMessages, enableThinking: prependThinkingTag)
+                promptTokensBuilt = tokenizer.encodeWithoutSpecialTokens(prompt)
             case .llavaVicuna:
                 // LLaVA-1.5: render the vicuna prompt and place
                 // `(image_size/patch_size)^2` image tokens (one per CLIP patch,
@@ -1465,7 +1471,7 @@ public final class InferenceEngine: @unchecked Sendable {
         // before.
         let shouldSpec = wantsSpec && specDecoder != nil && !useInt8KV
             && !params.penaltiesActive && greedyRequest && grammarMask == nil
-            && !hasSSMCacheSpec
+            && !hasSSMCacheSpec && specDecoder?.draft?.cacheSpec?.contains(.ssm) != true
         // N-gram (prompt-lookup) speculative decode shares every guard with the
         // draft path (greedy, fp16, no penalties, no grammar), needs no draft
         // model, and yields only when draft spec is NOT taken (a loaded draft
@@ -1552,7 +1558,7 @@ public final class InferenceEngine: @unchecked Sendable {
         let genCancel = GenerationCancelToken()
         let stream = AsyncStream<TokenEvent> { continuation in
             continuation.onTermination = { _ in genCancel.cancel() }
-            Task { [statsHolder, captures, capturedPrefillChunkSize, genCancel] in
+            Task { [statsHolder, captures, capturedPrefillChunkSize, genCancel, prependThinkingTag] in
                 // Re-bind each Captures field to the closure-body
                 // local name the rest of this Task body uses. Doing
                 // this here (rather than referencing `captures.x`
@@ -1977,6 +1983,14 @@ public final class InferenceEngine: @unchecked Sendable {
                 // is comparable with the baseline path.
                 prefillDuration = CFAbsoluteTimeGetCurrent() - startTime
 
+                var thinkingOpenerPending = prependThinkingTag
+                func outputText(for token: Int) -> String {
+                    let text = capturedTokenizer.decodeForOutput(token: token)
+                    guard thinkingOpenerPending, !text.isEmpty else { return text }
+                    thinkingOpenerPending = false
+                    return "<think>" + text
+                }
+
                 // -- Decode loop --
                 let decodeStart = CFAbsoluteTimeGetCurrent()
 
@@ -2102,7 +2116,7 @@ public final class InferenceEngine: @unchecked Sendable {
                                 break
                             }
                             let text = ProcessInfo.processInfo.environment["KRILL_BENCH_NO_DETOK"] != nil
-                                ? "" : capturedTokenizer.decodeForOutput(token: cur)
+                                ? "" : outputText(for: cur)
                             continuation.yield(TokenEvent(
                                 tokenId: cur, text: text,
                                 elapsed: CFAbsoluteTimeGetCurrent() - startTime))
@@ -2164,7 +2178,7 @@ public final class InferenceEngine: @unchecked Sendable {
                         // per-token detokenization+yield cost folded into the
                         // decode timer (a benchmarking diagnostic only).
                         let tokenText = ProcessInfo.processInfo.environment["KRILL_BENCH_NO_DETOK"] != nil
-                            ? "" : capturedTokenizer.decodeForOutput(token: yieldedToken)
+                            ? "" : outputText(for: yieldedToken)
                         continuation.yield(TokenEvent(
                             tokenId: yieldedToken, text: tokenText,
                             elapsed: CFAbsoluteTimeGetCurrent() - startTime, logprob: yieldedLogprob))
@@ -2196,7 +2210,7 @@ public final class InferenceEngine: @unchecked Sendable {
                             tokenId: nextToken, text: "",
                             elapsed: CFAbsoluteTimeGetCurrent() - startTime, isEnd: true))
                     } else {
-                        let firstText = capturedTokenizer.decodeForOutput(token: nextToken)
+                        let firstText = outputText(for: nextToken)
                         continuation.yield(TokenEvent(
                             tokenId: nextToken, text: firstText,
                             elapsed: CFAbsoluteTimeGetCurrent() - startTime,
@@ -2234,7 +2248,7 @@ public final class InferenceEngine: @unchecked Sendable {
                                 break
                             }
 
-                            let text = capturedTokenizer.decodeForOutput(token: token)
+                            let text = outputText(for: token)
                             continuation.yield(TokenEvent(
                                 tokenId: token, text: text,
                                 elapsed: CFAbsoluteTimeGetCurrent() - startTime,
@@ -2270,7 +2284,7 @@ public final class InferenceEngine: @unchecked Sendable {
                             elapsed: CFAbsoluteTimeGetCurrent() - startTime, isEnd: true))
                     } else {
                         proposer.append([nextToken])
-                        let firstText = capturedTokenizer.decodeForOutput(token: nextToken)
+                        let firstText = outputText(for: nextToken)
                         continuation.yield(TokenEvent(
                             tokenId: nextToken, text: firstText,
                             elapsed: CFAbsoluteTimeGetCurrent() - startTime,
@@ -2302,7 +2316,7 @@ public final class InferenceEngine: @unchecked Sendable {
                                 hitStop = true
                                 break
                             }
-                            let text = capturedTokenizer.decodeForOutput(token: token)
+                            let text = outputText(for: token)
                             continuation.yield(TokenEvent(
                                 tokenId: token, text: text,
                                 elapsed: CFAbsoluteTimeGetCurrent() - startTime,

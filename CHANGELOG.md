@@ -14,6 +14,9 @@ reverse chronological order. Versioning follows
 - Fine-tune installed reader decision models on choice, abstention, and yes/no
   examples with `krill tune` or `POST /v1/tune`. Accepted tunes install as new
   local models and include a before-and-after evaluation report.
+- Run LiquidAI's LFM3 models natively, starting with `lfm3-1.7b` (about 945 MB
+  at 4-bit), including its reasoning template and XML tool calls in `krill code`
+  and the server.
 
 ## [0.29.0] - 2026-11-26
 

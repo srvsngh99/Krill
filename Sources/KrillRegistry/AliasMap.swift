@@ -135,6 +135,10 @@ private let aliases: [String: ResolvedModel] = [
         repo: "srv-sngh/LocateAnything-3B-mlx-nvfp4",
         name: "locateanything-3b", family: .locateAnything, params: "3B", quant: "nvfp4", context: 32768),
 
+    "lfm3-1.7b": ResolvedModel(
+        repo: "LiquidAI/LFM3-1.7B-MLX-4bit",
+        name: "lfm3-1.7b", family: .lfm3, params: "1.7B", quant: "4bit", context: 262144),
+
     // Nanbeige 4.2 3B: a LOOPED transformer - 22 blocks run twice over the same
     // weights for 44 effective layers, so it holds 44 KV cache slots and decodes
     // at roughly half the speed its parameter count suggests. Points at our

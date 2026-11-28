@@ -48,6 +48,7 @@ public enum ToolCalling {
         case gemma4
         case llama
         case qwen
+        case lfm3
         case mistral
         case phi
         /// Pythonic calls: `name(arg=val)`, `tools.name(arg=val)`, and fenced
@@ -85,6 +86,7 @@ public enum ToolCalling {
             case .gemma4: return .gemma4
             case .llama: return .llama
             case .qwen: return .qwen
+            case .lfm3: return .lfm3
             case .mistral: return .mistral
             case .phi: return .phi
             }
@@ -98,6 +100,7 @@ public enum ToolCalling {
             case "gemma4": return .gemma4
             case "llama": return .llama
             case "qwen": return .qwen
+            case "lfm3": return .lfm3
             case "mistral": return .mistral
             case "phi": return .phi
             case "pythonic": return .pythonic
@@ -167,6 +170,8 @@ public enum ToolCalling {
             injected = injectLlama(into: messages, tools: tools)
         case .qwen:
             injected = injectQwen(into: messages, tools: tools)
+        case .lfm3:
+            return injectLFM3(into: messages, tools: tools, addDirective: !hadSystem)
         case .mistral:
             injected = injectMistral(into: messages, tools: tools)
         case .phi:
@@ -837,7 +842,7 @@ public enum ToolCalling {
 
     public static func extractToolCalls(
         from text: String, format: ToolFormat = .hermes,
-        knownToolNames: [String] = []
+        knownToolNames: [String] = [], tools: [ServerToolSpec] = []
     ) -> (calls: [ParsedToolCall], cleanedText: String) {
         var result: (calls: [ParsedToolCall], cleanedText: String)
         switch format {
@@ -845,6 +850,7 @@ public enum ToolCalling {
         case .gemma4: result = extractGemma4(from: text)
         case .llama: result = extractLlama(from: text)
         case .qwen: result = extractQwen(from: text)
+        case .lfm3: result = extractLFM3(from: text, tools: tools)
         case .mistral: result = extractMistral(from: text)
         case .phi: result = extractPhi(from: text)
         case .pythonic: result = extractPythonic(from: text, known: knownToolNames)
@@ -853,7 +859,7 @@ public enum ToolCalling {
         // offered tool names, try the pythonic form (Gemma's official
         // function-calling, and what some agentic fine-tunes emit). Gated on the
         // names so a stray `func(...)` in prose is never a false call.
-        if result.calls.isEmpty, !knownToolNames.isEmpty, format != .pythonic {
+        if result.calls.isEmpty, !knownToolNames.isEmpty, format != .pythonic, format != .lfm3 {
             let py = extractPythonic(from: text, known: knownToolNames)
             if !py.calls.isEmpty { result = py }
         }
@@ -873,10 +879,111 @@ public enum ToolCalling {
     /// tools offered there can be no tool calls by definition.
     public static func extractIfToolsOffered(
         from text: String, hasTools: Bool, format: ToolFormat,
-        knownToolNames: [String] = []
+        knownToolNames: [String] = [], tools: [ServerToolSpec] = []
     ) -> (calls: [ParsedToolCall], cleanedText: String) {
         guard hasTools else { return ([], text) }
-        return extractToolCalls(from: text, format: format, knownToolNames: knownToolNames)
+        return extractToolCalls(from: text, format: format, knownToolNames: knownToolNames, tools: tools)
+    }
+
+    private static let lfm3Call = try! NSRegularExpression(
+        pattern: #"(?s)<tool_call>\s*<function=([^>\r\n]+)>(.*?)</function>\s*</tool_call>"#)
+    private static let lfm3Parameter = try! NSRegularExpression(
+        pattern: #"(?s)\s*<parameter=([^>\r\n]+)>\r?\n?(.*?)\r?\n?</parameter>(?=\s*(?:<parameter=|\z))"#)
+    private static let jsonToolCall = try! NSRegularExpression(
+        pattern: #"(?s)<tool_call>\s*(\{.*?\})\s*</tool_call>"#)
+
+    private static func injectLFM3(
+        into messages: [[String: String]], tools: [ServerToolSpec], addDirective: Bool
+    ) -> [[String: String]] {
+        let schemas = tools.compactMap { tool -> String? in
+            let params = (try? JSONSerialization.jsonObject(with: Data(tool.parametersJSON.utf8))) ?? [:]
+            return lfm3JSON(["name": tool.name, "description": tool.description, "parameters": params])
+        }
+        let block = "<tools>\n" + schemas.joined(separator: "\n") + "\n</tools>"
+        var out = messages.map { message in
+            guard let content = message["content"] else { return message }
+            var converted = message
+            if message["role"] == "user", content.hasPrefix("<tool_response>"),
+               content.hasSuffix("</tool_response>") {
+                let result = content.dropFirst("<tool_response>".count).dropLast("</tool_response>".count)
+                converted["role"] = "tool"
+                converted["content"] = stripNormalizerNamePrefix(String(result))
+            } else if message["role"] == "assistant" {
+                var rendered = ""
+                var cursor = content.startIndex
+                for match in jsonToolCall.matches(in: content, range: NSRange(content.startIndex..., in: content)) {
+                    guard let callRange = Range(match.range, in: content),
+                          let jsonRange = Range(match.range(at: 1), in: content),
+                          let call = parseCallJSON(String(content[jsonRange])),
+                          let args = try? JSONSerialization.jsonObject(with: Data(call.argumentsJSON.utf8)) as? [String: Any]
+                    else { continue }
+                    let parameters = args.keys.sorted().compactMap { key -> String? in
+                        guard let arg = args[key], let value = (arg as? String) ?? lfm3JSON(arg) else { return nil }
+                        return "<parameter=\(key)>\n\(value)\n</parameter>\n"
+                    }.joined()
+                    rendered += content[cursor ..< callRange.lowerBound]
+                    rendered += "<tool_call>\n<function=\(call.name)>\n" + parameters + "</function>\n</tool_call>"
+                    cursor = callRange.upperBound
+                }
+                converted["content"] = rendered + content[cursor...]
+            }
+            return converted
+        }
+        if out.first?["role"] != "system" { out.insert(["role": "system"], at: 0) }
+        let system = addDirective ? agenticToolDirective : out[0]["content"] ?? ""
+        let trimmed = system.trimmingCharacters(in: .whitespacesAndNewlines)
+        out[0]["content"] = trimmed.isEmpty ? block : trimmed + "\n\n" + block
+        return out
+    }
+
+    private static func extractLFM3(
+        from text: String, tools: [ServerToolSpec]
+    ) -> (calls: [ParsedToolCall], cleanedText: String) {
+        let visible = ReasoningParser.strip(text).visible
+        var calls: [ParsedToolCall] = []
+        var cleaned = ""
+        var cursor = visible.startIndex
+        for match in lfm3Call.matches(in: visible, range: NSRange(visible.startIndex..., in: visible)) {
+            guard let range = Range(match.range, in: visible),
+                  let nameRange = Range(match.range(at: 1), in: visible),
+                  let bodyRange = Range(match.range(at: 2), in: visible) else { continue }
+            let name = visible[nameRange].trimmingCharacters(in: .whitespacesAndNewlines)
+            let body = String(visible[bodyRange])
+            guard !name.isEmpty,
+                  let args = lfm3Arguments(body, schema: tools.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }),
+                  let json = lfm3JSON(args) else { continue }
+            calls.append(ParsedToolCall(name: name, argumentsJSON: json))
+            cleaned += visible[cursor ..< range.lowerBound]
+            cursor = range.upperBound
+        }
+        cleaned += visible[cursor...]
+        return (calls, cleaned.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static func lfm3Arguments(_ body: String, schema: ServerToolSpec?) -> [String: Any]? {
+        let schemaObject = schema.flatMap { try? JSONSerialization.jsonObject(with: Data($0.parametersJSON.utf8)) }
+        let properties = (schemaObject as? [String: Any])?["properties"] as? [String: [String: Any]]
+        var arguments: [String: Any] = [:]
+        var cursor = body.startIndex
+        for match in lfm3Parameter.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+            guard let range = Range(match.range, in: body), range.lowerBound == cursor,
+                  let keyRange = Range(match.range(at: 1), in: body),
+                  let valueRange = Range(match.range(at: 2), in: body) else { return nil }
+            let key = body[keyRange].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty, arguments[key] == nil else { return nil }
+            let value = String(body[valueRange])
+            let isString = properties?[key]?["type"] as? String == "string"
+            let decoded = isString ? nil : try? JSONSerialization.jsonObject(
+                with: Data(value.utf8), options: .fragmentsAllowed)
+            arguments[key] = decoded ?? value
+            cursor = range.upperBound
+        }
+        return body[cursor...].allSatisfy(\.isWhitespace) ? arguments : nil
+    }
+
+    private static func lfm3JSON(_ value: Any) -> String? {
+        (try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys, .withoutEscapingSlashes]))
+            .map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// Qwen 2.5/3 parser: the Hermes extractor, plus a leading-junk-tolerant

@@ -110,6 +110,11 @@ let architectureRules: [ArchitectureRule] = [
         action: .load { try loadGemma4Unified(configData: $0, directory: $1) }),
 
     ArchitectureRule(
+        id: "lfm3",
+        matches: { arch, mt in arch.contains("lfm3") || mt == "lfm3" },
+        action: .load { try loadLFM3(configData: $0, directory: $1) }),
+
+    ArchitectureRule(
         id: "gemma4",
         matches: { arch, mt in
             arch.contains("gemma4") || mt == "gemma4_text" || mt == "gemma4"

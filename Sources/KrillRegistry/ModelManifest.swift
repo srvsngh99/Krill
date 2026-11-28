@@ -241,6 +241,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
     /// Swift+MLX runtime (`NanbeigeForCausalLM`), logit-parity-verified against
     /// the upstream PyTorch reference.
     case nanbeige
+    case lfm3
     /// Meta Muse Glimmer 30B (`MuseGlimmerForConditionalGeneration`, model_type
     /// "muse_glimmer"): a dense 52-layer decoder with output-GATED attention
     /// (`attn_out * sigmoid(gate_proj(x))`), a 3:1 sliding(2048)/full layer mix
@@ -301,6 +302,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
         if archLower.contains("gemma4") { return .gemma4 }
         if archLower.contains("gemma") { return .gemma }
         if archLower.contains("chatglm") || archLower.contains("glm") { return .glm }
+        if archLower.contains("lfm3") { return .lfm3 }
         if archLower.contains("nanbeige") { return .nanbeige }
         if archLower.contains("deepseek") { return .deepseek }
         // Muse Glimmer (`MuseGlimmerForConditionalGeneration`). No substring
@@ -367,6 +369,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
         case "phi", "phi3": return .phi
         case "glm4": return .glm4
         case "chatglm", "glm", "glm4_moe": return .glm
+        case "lfm3": return .lfm3
         case "nanbeige": return .nanbeige
         case "muse_glimmer", "muse_glimmer_text": return .museGlimmer
         case "deepseek_v3": return .deepseek

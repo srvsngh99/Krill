@@ -79,12 +79,12 @@ full-attention layers retain the full history. See
 
 ## Native model runtimes
 
-The native causal-LM set includes dense Llama, Qwen, Mistral, Gemma, Phi and
-GLM variants; Qwen3.5 hybrid linear/full attention; Nanbeige 4.2's looped
-transformer (the block stack executes twice over the same weights, each pass
-with its own KV cache slot); and multiple switched-MoE families including
-Qwen, Mixtral, OLMoE, and DeepSeek. Separate native paths serve embedding
-encoders and cross-encoder rerankers.
+Native runtimes include dense Llama, Qwen, Mistral, Gemma, Phi and GLM variants,
+Qwen3.5's hybrid linear and full attention, and LFM3's cached short convolutions
+with full and sliding attention. Nanbeige 4.2 runs its block stack twice over the
+same weights and uses separate KV slots for each pass. Native switched-MoE
+families include Qwen, Mixtral, OLMoE, and DeepSeek. Separate native paths serve
+embedding encoders and cross-encoder rerankers. [LFM3 model details](LFM3.md)
 
 Architecture detection is a declarative, ordered table
 (`ArchitectureDetection.swift`), evaluated first-match-wins and ordered

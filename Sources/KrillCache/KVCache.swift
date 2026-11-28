@@ -35,9 +35,8 @@ public protocol RestorableKVCache: KVCacheProtocol {
 public enum KVCacheKind: Sendable, Equatable {
     case standard
     case rotating(window: Int)
-    /// GatedDeltaNet linear-attention layer: a conv-state + SSM recurrent-state
-    /// cache (`GatedDeltaCache`), not a key/value cache. Used by qwen3_5-class
-    /// hybrid models for their linear layers; full-attention layers stay `.standard`.
+    /// Non-restorable convolution or recurrent state in `GatedDeltaCache`.
+    /// Used by LFM3 short convolutions and Qwen3.5 GatedDeltaNet layers.
     case ssm
 }
 

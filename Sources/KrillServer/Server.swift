@@ -1225,7 +1225,7 @@ final class HTTPHandler: ChannelInboundHandler, @unchecked Sendable {
             // an Anthropic tool_use block - see extractIfToolsOffered).
             let (calls, cleaned) = ToolCalling.extractIfToolsOffered(
                 from: visible, hasTools: !p.tools.isEmpty, format: parseFormat,
-                knownToolNames: toolNames)
+                knownToolNames: toolNames, tools: p.tools)
             let stats = getStats()
             let inTok = stats?.promptTokens ?? 0
             let outTok = stats?.generatedTokens ?? 0
@@ -1334,7 +1334,7 @@ final class HTTPHandler: ChannelInboundHandler, @unchecked Sendable {
             let (visible, _) = ReasoningParser.strip(full)
             let (calls0, cleaned) = ToolCalling.extractIfToolsOffered(
                 from: visible, hasTools: !p.tools.isEmpty, format: parseFormat,
-                knownToolNames: toolNames)
+                knownToolNames: toolNames, tools: p.tools)
             // Constrain auto tool-call arguments to the tool's schema (fixes the
             // empty-args "missing field cmd" loop codex hit on small models).
             let calls = await self.constrainToolArgs(
@@ -1605,7 +1605,7 @@ final class HTTPHandler: ChannelInboundHandler, @unchecked Sendable {
             } else {
                 (calls, cleaned) = ToolCalling.extractToolCalls(
                     from: postReasoning, format: parseFormat,
-                    knownToolNames: toolNames)
+                    knownToolNames: toolNames, tools: request.tools)
                 // Constrain auto tool-call arguments to the tool's schema so a
                 // small model cannot emit empty/invalid args (which dead-loop
                 // strict agents like codex).

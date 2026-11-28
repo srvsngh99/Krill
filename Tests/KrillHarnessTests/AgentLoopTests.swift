@@ -162,6 +162,23 @@ private actor ToolNameDispatchGenerator: HarnessGenerator {
 
 final class AgentLoopTests: XCTestCase {
 
+    func testLFM3XMLCallFeedsBackNativeToolTurn() async {
+        let call = "<think>Check the item.</think><tool_call><function=inspect>"
+            + "<parameter=command>123</parameter></function></tool_call>"
+        let generator = MockGenerator(toolFormat: .lfm3, responses: [call, "Found it."])
+        let loop = AgentLoop(
+            generator: generator, tools: ToolRegistry([StubTool(name: "inspect", reply: "Item 123")]))
+        let transcript = await loop.run(user: "Inspect item 123.")
+        let history = await generator.recordedMessages()
+
+        XCTAssertEqual(transcript.finalText, "Found it.")
+        XCTAssertEqual(transcript.steps.first?.toolCalls.first?.argumentsJSON, #"{"command":"123"}"#)
+        XCTAssertEqual(Array(history.suffix(2)), [
+            ["role": "assistant", "content": call],
+            ["role": "tool", "content": "Item 123"],
+        ])
+    }
+
     func testToolNameConstraintDynamicallyDispatchesThroughExistential() async {
         let generator = ToolNameDispatchGenerator()
         let loop = AgentLoop(

@@ -169,6 +169,14 @@ public enum ModelProfiles {
                 strengths: ["Strong reasoning (GLM-Z1)", "Good coding", "Bilingual"],
                 weaknesses: ["32B is tight on a 24GB box", "Flagship GLM-4.5+ are MoE and far larger"],
                 goodFor: ["Reasoning", "Coding", "Bilingual chat"])
+        case .lfm3:
+            return ModelProfile(
+                displayName: "LFM3", vendor: "Liquid AI", released: "2026",
+                trainingCutoff: "not publicly disclosed",
+                tagline: "Compact hybrid decoder with short convolutions and full and sliding attention.",
+                strengths: ["262,144-token model context", "Native XML tool calls"],
+                weaknesses: ["Reasoning can consume short output budgets"],
+                goodFor: ["Local chat", "Tool calling"])
         case .nanbeige:
             return ModelProfile(
                 displayName: "NANBEIGE", vendor: "BOSS Zhipin", released: "2026 (4.2)",

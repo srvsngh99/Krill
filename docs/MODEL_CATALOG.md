@@ -41,7 +41,7 @@ The cache lives at `~/.krill/catalog.json`
 
 `family` must be a known `ModelFamily` raw value (`llama`, `qwen`,
 `mistral`, `gemma`, `gemma4`, `phi`, `glm`, `deepseek`, `bert`,
-`qwen2_5_vl`, `moe`, `reranker`). A catalog whose `schemaVersion` this
+`qwen2_5_vl`, `moe`, `reranker`, `lfm3`). A catalog whose `schemaVersion` this
 build does not recognize is ignored rather than mis-decoded.
 
 ## CLI

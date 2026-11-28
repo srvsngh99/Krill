@@ -1010,6 +1010,36 @@ public final class KrillTokenizer: @unchecked Sendable {
         return out
     }
 
+    public static func lfm3Prompt(messages: [[String: String]], enableThinking: Bool = true) -> String {
+        let lastUser = messages.lastIndex { $0["role"] == "user" } ?? -1
+        var prompt = "<|startoftext|>"
+        for (index, message) in messages.enumerated() {
+            guard let role = message["role"] else { continue }
+            let raw = message["content"] ?? ""
+            let content: String
+            switch role {
+            case "assistant":
+                let end = raw.range(of: "</think>", options: .backwards)
+                if index < lastUser {
+                    content = "<think></think>" + (end.map {
+                        raw[$0.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+                    } ?? raw)
+                } else if let thinking = message["thinking"] ?? message["reasoning"] ?? message["reasoning_content"] {
+                    content = "<think>" + thinking + "</think>" + raw
+                } else {
+                    content = end == nil ? "<think></think>" + raw : raw
+                }
+            case "tool":
+                content = raw.contains("<tool_response>") ? raw : "<tool_response>\n" + raw + "\n</tool_response>"
+            default:
+                content = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if index == 0, role == "system", content.isEmpty { continue }
+            }
+            prompt += "<|im_start|>\(role)\n\(content)<|im_end|>\n"
+        }
+        return prompt + "<|im_start|>assistant\n" + (enableThinking ? "<think>" : "<think></think>")
+    }
+
     public func applyChatTemplate(messages: [[String: String]]) -> String {
         // First preference: the tokenizer's embedded `chat_template`
         // (whatever shipped in `tokenizer_config.json`).

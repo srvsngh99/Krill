@@ -1050,6 +1050,19 @@ func loadMistral(configData: Data, directory: URL) throws -> LoadedModel {
     )
 }
 
+func loadLFM3(configData: Data, directory: URL) throws -> LoadedModel {
+    let config = try JSONDecoder().decode(LFM3Config.self, from: configData)
+    let model = LFM3ForCausalLM(config)
+    try loadWeights(
+        into: model, from: directory, quantization: config.quantization, keyPrefix: "language_model.",
+        tieWordEmbeddings: config.tieWordEmbeddings, strictVerify: true)
+    return LoadedModel(
+        module: model, numLayers: config.numHiddenLayers, family: "lfm3",
+        forward: { tokens, caches in model(tokens, caches: caches) },
+        prefillForward: { tokens, caches in model(tokens, caches: caches, lastTokenOnly: true) },
+        vocabSize: config.vocabSize, cacheSpec: config.cacheSpec)
+}
+
 func loadGemma(configData: Data, directory: URL) throws -> LoadedModel {
     let config = try JSONDecoder().decode(GemmaConfig.self, from: configData)
     let model = GemmaForCausalLM(config)
