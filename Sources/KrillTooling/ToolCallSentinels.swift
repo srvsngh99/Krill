@@ -47,8 +47,7 @@ public enum ToolCallSentinels {
         case .llama:
             // Only the tagged form is unambiguous; see the type doc.
             return ["<|python_tag|>"]
-        case .pythonic:
-            // No marker precedes the name; see the type doc.
+        case .lfm3, .pythonic:
             return []
         }
     }

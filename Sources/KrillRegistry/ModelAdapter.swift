@@ -44,7 +44,7 @@ public struct ModelAdapter: Sendable, Equatable {
         switch family {
         case .llama, .qwen, .qwen25vl, .qwen35, .prismHadamardQwen35, .llava, .llamaVision, .locateAnything, .mistral, .gemma, .gemma4,
              .gemma4Unified, .phi, .glm, .glm4, .deepseek, .unlimitedOcr, .bert, .reranker, .decision, .moe, .nanbeige,
-             .museGlimmer:
+             .museGlimmer, .lfm3:
             // Native Swift+MLX path. WS5 made Qwen 2.5-VL native, so
             // a VL manifest routes here too - the standard chat path
             // decodes the image and calls the native engine, exactly
@@ -70,7 +70,7 @@ public struct ModelAdapter: Sendable, Equatable {
         switch family {
         case .llama, .qwen, .qwen25vl, .qwen35, .prismHadamardQwen35, .llava, .llamaVision, .locateAnything, .mistral, .gemma, .gemma4,
              .gemma4Unified, .phi, .glm, .glm4, .deepseek, .unlimitedOcr, .bert, .reranker, .decision, .moe, .nanbeige,
-             .museGlimmer:
+             .museGlimmer, .lfm3:
             return false
         }
     }
@@ -80,6 +80,8 @@ public struct ModelAdapter: Sendable, Equatable {
         switch family {
         case .gemma4, .gemma4Unified:
             return .gemma4
+        case .lfm3:
+            return .lfm3
         case .llama:
             return .llama
         case .qwen, .qwen35:
@@ -149,6 +151,8 @@ public struct ModelAdapter: Sendable, Equatable {
     /// swift-transformers direct template with a render+encode fallback.
     public var tokenizerPrompt: TokenizerPromptPolicy {
         switch family {
+        case .lfm3:
+            return .lfm3
         case .gemma4, .gemma4Unified:
             // Direct token-id construction keeps the 105/106/107 turn
             // specials that a decode -> re-encode round-trip would drop.
@@ -190,7 +194,7 @@ public struct ModelAdapter: Sendable, Equatable {
             // family. Stay fp16-only until that gate lands (follow-up).
             return .fp16Only
         case .llama, .qwen, .qwen25vl, .qwen35, .prismHadamardQwen35, .llava, .llamaVision, .locateAnything, .mistral, .gemma, .phi,
-             .glm, .glm4, .deepseek, .unlimitedOcr, .bert, .reranker, .decision, .moe, .nanbeige, .museGlimmer:
+             .glm, .glm4, .deepseek, .unlimitedOcr, .bert, .reranker, .decision, .moe, .nanbeige, .museGlimmer, .lfm3:
             return .fp16Only
         }
     }
@@ -209,6 +213,7 @@ public enum TokenizerPromptPolicy: String, Sendable, Equatable, CaseIterable {
     case llavaVicuna
     /// Default: `applyChatTemplateTokens` if available, else render + encode.
     case directTokenIdsWithRenderFallback
+    case lfm3
 }
 
 /// Whether a family supports the int8 quantized KV cache or runs fp16-only.
@@ -253,4 +258,5 @@ public enum ChatTemplatePolicy: String, Sendable, Equatable, CaseIterable {
     /// Phi-3.5 / Phi-4 native `<|tool|>` definitions + `<|tool_call|>` call
     /// template.
     case phi
+    case lfm3
 }

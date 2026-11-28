@@ -232,7 +232,7 @@ public struct AgentLoop: Sendable {
             }
             let (calls, cleaned) = ToolCalling.extractIfToolsOffered(
                 from: output, hasTools: hasTools, format: format,
-                knownToolNames: specs.map { $0.name })
+                knownToolNames: specs.map { $0.name }, tools: specs)
             // Reasoning (`<think>`, Gemma channels) is stripped for display and for a
             // stored final answer; a tool-call turn keeps the raw `output` in history
             // so the model sees the calls it made.
@@ -271,10 +271,7 @@ public struct AgentLoop: Sendable {
             recorder?.assistant(visible, toolCalls: min(calls.count, remaining))
             onEvent?(.assistantTurn(text: visible))
 
-            // Record the model's own turn (raw, so it sees the call it made),
-            // then run each tool and feed the observation back as a user turn
-            // (template-safe across every family - a dedicated tool role can
-            // come with the richer multi-turn work in a later PR).
+            // Keep the model's raw tool call in its own conversation turn.
             messages.append(["role": "assistant", "content": output])
             var invocations: [ToolInvocation] = []
             for rawCall in calls {
@@ -292,10 +289,14 @@ public struct AgentLoop: Sendable {
                     let invocation = ToolInvocation(
                         name: call.name, argumentsJSON: args, result: result)
                     invocations.append(invocation)
-                    messages.append([
-                        "role": "user",
-                        "content": "Tool result (\(call.name)):\n\(result.content)",
-                    ])
+                    if format == .lfm3 {
+                        messages.append(["role": "tool", "content": result.content])
+                    } else {
+                        messages.append([
+                            "role": "user",
+                            "content": "Tool result (\(call.name)):\n\(result.content)",
+                        ])
+                    }
                     onEvent?(.toolFinished(invocation))
                     if case .permissionMode(let mode)? = result.effect {
                         onEvent?(.permissionChanged(from: effectiveBeforeCall, to: mode))
