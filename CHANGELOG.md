@@ -27,6 +27,11 @@ reverse chronological order. Versioning follows
   4-bit), with its reasoning switch and native tool calls in `krill code` and
   the server.
 
+### Changed
+
+- Krill now builds on mlx-swift 0.33.0 (MLX 0.32.4). Building from source
+  needs Swift 6.3 (Xcode 26.4 or later).
+
 ## [0.29.0] - 2026-11-26
 
 ### Added

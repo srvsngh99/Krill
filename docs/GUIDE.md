@@ -55,7 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/srvsngh99/Krill/main/install.sh | s
 The installer verifies the downloaded archive against GitHub's published
 SHA-256 digest before extraction. Set `KRILL_VERSION` to pin a release.
 
-**From source** — requires macOS 14+ (Apple Silicon, M1+), Swift 6.2+, and the
+**From source** — requires macOS 14+ (Apple Silicon, M1+), Swift 6.3+ (Xcode 26.4+), and the
 Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`):
 ```bash
 git clone https://github.com/srvsngh99/Krill.git && cd Krill

@@ -22,7 +22,7 @@ let package = Package(
         // 0.31.4+ required: earlier revisions' QuantizedLinear.init drops the
         // quantization `mode` when allocating params, which breaks loading
         // nvfp4 (4-bit-float) checkpoints. See finding_gemma4_12b_unified.
-        .package(url: "https://github.com/ml-explore/mlx-swift", from: "0.31.4"),
+        .package(url: "https://github.com/ml-explore/mlx-swift", from: "0.33.0"),
         .package(url: "https://github.com/huggingface/swift-transformers", from: "0.1.12"),
         // Jinja is swift-transformers' chat-template engine (transitive). We depend
         // on it directly so KrillTokenizer can render a chat template with extra

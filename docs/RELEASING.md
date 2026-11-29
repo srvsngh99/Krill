@@ -17,6 +17,7 @@ section, then delete the rows.
 
 | Merged | PR | What | Why it matters at release time |
 |---|---|---|---|
+| 2026-11-29 | #389 | mlx-swift 0.31.4 → 0.33.0 (MLX 0.32.4) | Every GPU family runs on new kernels. On the release build: the four decision parity scripts and a greedy smoke on one dense and one MoE family. Source builds now need Swift 6.3 (Xcode 26.4+); the tap's bottle runner must have it. |
 | 2026-11-29 | #388 | Native Laguna-XS.2 family (`laguna-xs.2`, `laguna`); DeepSeek YaRN rope supports a partial rotary slice | Not run on the real checkpoint before merge. On the release build: `tools/verify_laguna_parity.py` against mlx-lm and one `krill code` tool call (steps in `docs/LAGUNA.md`). Rerun the DeepSeek parity tests since the shared YaRN rope changed. |
 | 2026-11-29 | #387 | Native Qwen3.5 MoE family (`ornith-1.5-35b`, `qwen3_5_moe`); `MoESwitchGLU` takes unquantized experts | Not run on the real checkpoint before merge. On the release build: `krill run ornith-1.5-35b` greedy parity against mlx-lm and one `krill code` tool call (steps in `docs/QWEN35_MOE.md`). Smoke one existing MoE family since the shared switched-linear changed. |
 | 2026-11-29 | #385 | Native GLM-4.7-Flash family (`glm-4.7-flash`, `glm4_moe_lite`) | Not run on the real checkpoint before merge. On the release build: `krill run glm-4.7-flash` greedy parity against mlx-lm and one `krill code` tool call (steps in `docs/GLM47_FLASH.md`). |

@@ -44,24 +44,17 @@ concurrency:
 jobs:
   swift-test:
     name: swift test (macOS)
-    # macos-15 is the only public runner image with sub-minute queue
-    # times. The macos-26 ARM64 pool has Xcode 26.4 (Swift 6.3) but the
-    # public arm64 pool routinely sits jobs in queue for hours.
-    runs-on: macos-15
+    # mlx-swift 0.33 needs Swift 6.3 (Xcode 26.4+), which macos-15 lacks.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
 
-      # Package.swift declares `swift-tools-version: 6.2`, which
-      # ships in Xcode 16.3+. Xcode 26.3 is the newest available on
-      # macos-15 (Swift 6.2.4). The Task closures in
-      # InferenceEngine.swift were refactored to bundle their
-      # captures into a `@unchecked Sendable` struct so the
-      # 6.2.4 SendNonSendable SIL pass does not crash at -O.
-      - name: Pin Xcode (Swift 6.2)
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+      # Oldest Xcode that builds mlx-swift 0.33, so CI checks the minimum toolchain.
+      - name: Pin Xcode (Swift 6.3)
+        run: sudo xcode-select -s /Applications/Xcode_26.4.1.app
 
       - name: Show Swift / Xcode / hardware info
         run: |
