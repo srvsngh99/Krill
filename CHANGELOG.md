@@ -27,6 +27,12 @@ reverse chronological order. Versioning follows
   4-bit), with its reasoning switch and native tool calls in `krill code` and
   the server.
 
+### Changed
+
+- Krill now builds on mlx-swift 0.33.0 (MLX 0.32.4), which brings MLX's
+  reworked quantized Metal kernels. The Metal shaders are compiled with
+  `-fno-fast-math`, matching MLX's own build.
+
 ## [0.29.0] - 2026-11-26
 
 ### Added

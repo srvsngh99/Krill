@@ -110,7 +110,7 @@ final class DecisionHead: Module {
     func choiceLogits(_ logits: MLXArray, statePooled: MLXArray) -> MLXArray {
         let n = logits.dim(-1)
         // Gathering routes each rank's gradient back to the selected option.
-        let sorted = takeAlong(logits, argSort(-logits, axis: -1), axis: -1)
+        let sorted = takeAlong(logits, stopGradient(argSort(-logits, axis: -1)), axis: -1)
         let top = sorted[.ellipsis, 0]
         let top2 = n > 1 ? sorted[.ellipsis, 1] : MLXArray.zeros(like: top)
         let variance = MLX.variance(logits, axis: -1)
