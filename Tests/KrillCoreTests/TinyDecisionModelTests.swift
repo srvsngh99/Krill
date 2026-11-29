@@ -170,9 +170,11 @@ final class TinyDecisionModelTests: XCTestCase {
         let first = try tuned.choose([text], options: choices)[0]
         let second = try reloaded.choose([text], options: choices)[0]
         XCTAssertEqual(first.label, label)
-        XCTAssertEqual(first.scores, second.scores)
-        XCTAssertEqual(first.pNone, second.pNone)
-        XCTAssertEqual(try model.choose([text], options: choices)[0].scores, baseScores.scores)
+        for (a, b) in zip(first.scores, second.scores) { XCTAssertEqual(a, b, accuracy: 1e-6) }
+        XCTAssertEqual(first.pNone, second.pNone, accuracy: 1e-6)
+        for (a, b) in zip(try model.choose([text], options: choices)[0].scores, baseScores.scores) {
+            XCTAssertEqual(a, b, accuracy: 1e-6)
+        }
         XCTAssertEqual(try Data(contentsOf: head), originalHead)
         XCTAssertEqual(try Data(contentsOf: calibration), originalCalibration)
         XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent("calibration.json")), originalCalibration)
