@@ -96,6 +96,14 @@ public enum ModelProfiles {
                             "Compact 9B that fits a 24GB box at int4"],
                 weaknesses: ["Newer lineage with a smaller ecosystem than base Qwen"],
                 goodFor: ["General chat", "Coding", "Multilingual tasks", "Vision-language"])
+        case .qwen35MoE:
+            return ModelProfile(
+                displayName: "QWEN3.5 MOE", vendor: "Alibaba / Ornith", released: "2026",
+                trainingCutoff: "not publicly disclosed",
+                tagline: "Hybrid linear and full attention with routed and shared experts.",
+                strengths: ["Text generation with native XML tool calling", "262K context on Ornith 1.5"],
+                weaknesses: ["Inference needs memory for all expert weights", "Text inputs only"],
+                goodFor: ["Coding", "Tool use", "Text chat"])
         case .prismHadamardQwen35:
             return ModelProfile(
                 displayName: "BONSAI 2", vendor: "Prism ML", released: "2026 (Ternary-Bonsai-2-27B)",

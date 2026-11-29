@@ -17,6 +17,7 @@ section, then delete the rows.
 
 | Merged | PR | What | Why it matters at release time |
 |---|---|---|---|
+| 2026-11-29 | #387 | Native Qwen3.5 MoE family (`ornith-1.5-35b`, `qwen3_5_moe`); `MoESwitchGLU` takes unquantized experts | Not run on the real checkpoint before merge. On the release build: `krill run ornith-1.5-35b` greedy parity against mlx-lm and one `krill code` tool call (steps in `docs/QWEN35_MOE.md`). Smoke one existing MoE family since the shared switched-linear changed. |
 | 2026-11-29 | #385 | Native GLM-4.7-Flash family (`glm-4.7-flash`, `glm4_moe_lite`) | Not run on the real checkpoint before merge. On the release build: `krill run glm-4.7-flash` greedy parity against mlx-lm and one `krill code` tool call (steps in `docs/GLM47_FLASH.md`). |
 | 2026-11-27 | #383 | `krill tune` and `POST /v1/tune` for reader decision models | Run `scripts/tune_parity.py` on the release build against the reference tuner. |
 | 2026-11-29 | #384 | Native LFM3 family (`lfm3-1.7b`) | Smoke the release build: `krill run lfm3-1.7b` with reasoning on, and one `krill code` tool call. The alias must resolve to the published `LiquidAI/LFM3-1.7B-MLX-4bit`. |

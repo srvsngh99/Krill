@@ -159,6 +159,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
     /// only. The checkpoint nests its text decoder under `text_config` and ships
     /// mlx_vlm-format affine-int4 weights.
     case qwen35 = "qwen3_5"
+    case qwen35MoE = "qwen3_5_moe"
     /// Prism ML `prism_hadamard_qwen35` family (Ternary-Bonsai-2-27B): the
     /// SAME Qwen3.5-class hybrid decoder `.qwen35` serves - architecture is
     /// unchanged from its base model, Alibaba's Qwen3.8-27B - but 402 weight
@@ -344,10 +345,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
         // adds one from being silently claimed by the generic `.qwen` arm,
         // which would load it as an ordinary affine Qwen and emit garbage.
         if archLower.contains("prism_hadamard_qwen35") { return .prismHadamardQwen35 }
-        // Qwen3.5 (Ornith) hybrid before the generic qwen arm: its arch
-        // `Qwen3_5ForConditionalGeneration` contains "qwen", so it would
-        // otherwise route to the dense `.qwen` family. The `!moe` guard reserves
-        // a future `qwen3_5_moe` for the MoE path.
+        if archLower.contains("qwen3_5moe") || archLower.contains("qwen3_5_moe") { return .qwen35MoE }
         if archLower.contains("qwen3_5") && !archLower.contains("moe") { return .qwen35 }
         if archLower.contains("qwen") { return .qwen }
         if archLower.contains("mistral") { return .mistral }
@@ -364,6 +362,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
         case "gemma4", "gemma4_text": return .gemma4
         case "qwen2_5_vl", "qwen2_vl": return .qwen25vl
         case "qwen3_5", "qwen3_5_text": return .qwen35
+        case "qwen3_5_moe", "qwen3_5_moe_text": return .qwen35MoE
         case "prism_hadamard_qwen35": return .prismHadamardQwen35
         case "llava": return .llava
         case "mllama": return .llamaVision
