@@ -30,6 +30,11 @@ struct ArchitectureRule: Sendable {
 /// fails. Order is load-bearing: e.g. `qwen3_moe` must precede the generic
 /// `qwen` rule, or a MoE checkpoint would load as a dense Qwen.
 let architectureRules: [ArchitectureRule] = [
+    ArchitectureRule(
+        id: "laguna",
+        matches: { arch, mt in arch.contains("laguna") || mt == "laguna" },
+        action: .load { try loadLaguna(configData: $0, directory: $1) }),
+
     // Qwen 2.5-VL native Swift+MLX runtime: vision tower + 3D mRoPE text
     // tower + multimodal forward. WS5 retired the `Qwen25VLEngine` Python
     // bridge - the native path is now the only runtime for this family.

@@ -244,6 +244,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
     /// the upstream PyTorch reference.
     case nanbeige
     case lfm3
+    case laguna
     /// Meta Muse Glimmer 30B (`MuseGlimmerForConditionalGeneration`, model_type
     /// "muse_glimmer"): a dense 52-layer decoder with output-GATED attention
     /// (`attn_out * sigmoid(gate_proj(x))`), a 3:1 sliding(2048)/full layer mix
@@ -270,6 +271,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
         }
 
         let archLower = arch.lowercased()
+        if archLower.contains("laguna") || configJSON["model_type"] as? String == "laguna" { return .laguna }
         // Order matters: check specific before generic. Qwen 2.5-VL
         // (`Qwen2_5_VLForConditionalGeneration`) must be matched
         // BEFORE the generic `qwen` arm so it routes to the
@@ -372,6 +374,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
         case "glm4_moe_lite": return .glm4MoeLite
         case "chatglm", "glm", "glm4_moe": return .glm
         case "lfm3": return .lfm3
+        case "laguna": return .laguna
         case "nanbeige": return .nanbeige
         case "muse_glimmer", "muse_glimmer_text": return .museGlimmer
         case "deepseek_v3": return .deepseek

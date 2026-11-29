@@ -285,6 +285,9 @@ private let aliases: [String: ResolvedModel] = [
     // Mixture-of-experts (WS6 foundation tier: family detection +
     // clear rejection only; router + expert dispatch lands in
     // follow-up PRs).
+    "laguna-xs.2": ResolvedModel(
+        repo: "mlx-community/Laguna-XS.2-4bit",
+        name: "laguna-xs.2", family: .laguna, params: "33B-A3B", quant: "4bit", context: 131072),
     "mixtral-8x7b": ResolvedModel(
         repo: "mlx-community/Mixtral-8x7B-Instruct-v0.1-4bit",
         name: "mixtral-8x7b", family: .moe, params: "8x7B", quant: "4bit", context: 32768),

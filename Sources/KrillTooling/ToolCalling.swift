@@ -51,6 +51,7 @@ public enum ToolCalling {
         case qwenXML
         case lfm3
         case glm4MoeLite
+        case laguna
         case mistral
         case phi
         /// Pythonic calls: `name(arg=val)`, `tools.name(arg=val)`, and fenced
@@ -91,6 +92,7 @@ public enum ToolCalling {
             case .qwenXML: return .qwenXML
             case .lfm3: return .lfm3
             case .glm4MoeLite: return .glm4MoeLite
+            case .laguna: return .laguna
             case .mistral: return .mistral
             case .phi: return .phi
             }
@@ -107,6 +109,7 @@ public enum ToolCalling {
             case "qwenxml": return .qwenXML
             case "lfm3": return .lfm3
             case "glm4_moe_lite": return .glm4MoeLite
+            case "laguna", "poolside_v1": return .laguna
             case "mistral": return .mistral
             case "phi": return .phi
             case "pythonic": return .pythonic
@@ -127,7 +130,7 @@ public enum ToolCalling {
             return forFamily(family)
         }
 
-        public var usesToolRole: Bool { [.lfm3, .qwenXML, .glm4MoeLite].contains(self) }
+        public var usesToolRole: Bool { [.lfm3, .qwenXML, .glm4MoeLite, .laguna].contains(self) }
     }
 
     // Gemma 4 native tool special-token ids (added_tokens in the
@@ -180,6 +183,8 @@ public enum ToolCalling {
             injected = injectQwen(into: messages, tools: tools)
         case .qwenXML:
             return injectQwen(into: xmlToolHistory(messages), tools: tools, xml: true)
+        case .laguna:
+            return injectLaguna(into: messages, tools: tools)
         case .lfm3:
             return injectLFM3(into: messages, tools: tools, addDirective: !hadSystem)
         case .glm4MoeLite:
@@ -903,6 +908,8 @@ public enum ToolCalling {
         case .gemma4: result = extractGemma4(from: text)
         case .llama: result = extractLlama(from: text)
         case .qwen: result = extractQwen(from: text)
+        case .laguna:
+            result = extractXML(from: text, tools: tools, callPattern: lagunaCall, parameterPattern: lagunaArgument)
         case .lfm3, .qwenXML:
             result = extractXML(from: text, tools: tools, callPattern: xmlToolCall, parameterPattern: xmlToolParameter)
         case .glm4MoeLite:
@@ -951,6 +958,41 @@ public enum ToolCalling {
         pattern: #"(?s)\s*<arg_key>([^<>]+)</arg_key>\s*<arg_value>(.*?)</arg_value>(?=\s*(?:<arg_key>|\z))"#)
     private static let jsonToolCall = try! NSRegularExpression(
         pattern: #"(?s)<tool_call>\s*(\{.*?\})\s*</tool_call>"#)
+
+    private static let lagunaCall = try! NSRegularExpression(
+        pattern: #"(?s)<tool_call>\s*([\w.-]+)(.*?)</tool_call>"#)
+    private static let lagunaArgument = try! NSRegularExpression(
+        pattern: #"(?s)\s*<arg_key>(.*?)</arg_key>\s*<arg_value>(.*?)</arg_value>"#)
+
+    private static func injectLaguna(
+        into messages: [[String: String]], tools: [ServerToolSpec]
+    ) -> [[String: String]] {
+        let schemas = tools.map { tool in
+            let params = (try? JSONSerialization.jsonObject(with: Data(tool.parametersJSON.utf8))) ?? [:]
+            let fields = "\"name\": " + lagunaJSON(tool.name) + ", \"description\": " + lagunaJSON(tool.description)
+                + ", \"parameters\": " + lagunaJSON(params)
+            return "{\"type\": \"function\", \"function\": {" + fields + "}}"
+        }.joined(separator: "\n")
+        let history = rewriteXMLHistory(messages) { name, args in
+            let parameters = args.keys.sorted().compactMap { key -> String? in
+                guard let arg = args[key] else { return nil }
+                return "<arg_key>\(key)</arg_key>\n<arg_value>\((arg as? String) ?? lagunaJSON(arg))</arg_value>\n"
+            }.joined()
+            return "<tool_call>\(name)\n\(parameters)</tool_call>"
+        }
+        return history + [["role": "tools", "content": schemas]]
+    }
+
+    private static func lagunaJSON(_ value: Any) -> String {
+        if let object = value as? [String: Any] {
+            let fields = object.sorted { $0.key < $1.key }.map { lagunaJSON($0.key) + ": " + lagunaJSON($0.value) }
+            return "{" + fields.joined(separator: ", ") + "}"
+        }
+        if let array = value as? [Any] {
+            return "[" + array.map(lagunaJSON).joined(separator: ", ") + "]"
+        }
+        return toolJSON(value) ?? "null"
+    }
 
     private static func injectGlm4MoeLite(
         into messages: [[String: String]], tools: [ServerToolSpec]

@@ -1502,6 +1502,75 @@ func loadGemma4Unified(configData: Data, directory: URL) throws -> LoadedModel {
     )
 }
 
+func loadLaguna(configData: Data, directory: URL) throws -> LoadedModel {
+    let config = try JSONDecoder().decode(LagunaConfig.self, from: configData)
+    let weights = try lagunaWeightKeys(loadWeightArrays(from: directory), config: config)
+    let quantizedPaths = Set(weights.keys.compactMap { key in
+        key.hasSuffix(".scales") ? String(key.dropLast(".scales".count)) : nil
+    })
+    if config.quantization == nil, !quantizedPaths.isEmpty {
+        throw ModelLoadError.invalidConfig("Laguna packed weights require a quantization config")
+    }
+    func quantization(_ path: String) -> (groupSize: Int, bits: Int, mode: QuantizationMode)? {
+        guard quantizedPaths.contains(path), let q = config.quantization else { return nil }
+        let lookup = q.moduleOverrides[path] == nil ? "language_model." + path : path
+        let format = q.effective(for: lookup)
+        return (format.groupSize, format.bits, mlxQuantizationMode(format.mode))
+    }
+
+    let model = LagunaForCausalLM(config, quantization: quantization)
+    quantize(model: model, filter: { path, _ in quantization(path) })
+    try model.update(parameters: ModuleParameters.unflattened(weights.map { ($0.key, $0.value) }),
+                     verify: [.allModelKeysSet, .shapeMismatch, .noUnusedKeys])
+    return LoadedModel(
+        module: model, numLayers: config.numHiddenLayers, family: "laguna",
+        forward: { model($0, caches: $1) },
+        prefillForward: { model($0, caches: $1, lastTokenOnly: true) },
+        vocabSize: config.vocabSize, cacheSpec: config.cacheSpec)
+}
+
+private func lagunaWeightKeys(
+    _ flat: [String: MLXArray], config: LagunaConfig
+) throws -> [String: MLXArray] {
+    let wrapper = "language_model."
+    var weights: [String: MLXArray] = [:]
+    for (key, value) in flat {
+        let path = key.hasPrefix(wrapper) ? String(key.dropFirst(wrapper.count)) : key
+        guard weights.updateValue(value, forKey: path) == nil else {
+            throw ModelLoadError.invalidConfig("Duplicate Laguna weight \(path)")
+        }
+    }
+    if config.tieWordEmbeddings { weights.removeValue(forKey: "lm_head.weight") }
+
+    for layer in config.mlpTypes.indices where config.mlpTypes[layer] == .sparse {
+        let mlp = "model.layers.\(layer).mlp"
+        if let gate = weights.removeValue(forKey: mlp + ".gate.weight") {
+            weights[mlp + ".gate.proj.weight"] = gate
+        }
+        if let bias = weights.removeValue(forKey: mlp + ".experts.e_score_correction_bias") {
+            weights[mlp + ".gate.e_score_correction_bias"] = bias
+        }
+        for proj in ["gate_proj", "up_proj", "down_proj"] {
+            for suffix in ["weight", "scales", "biases"] {
+                let field = "\(proj).\(suffix)"
+                guard weights["\(mlp).experts.0.\(field)"] != nil else { continue }
+                let experts = try (0 ..< config.numExperts).map { index in
+                    let key = "\(mlp).experts.\(index).\(field)"
+                    guard let value = weights.removeValue(forKey: key) else {
+                        throw ModelLoadError.invalidConfig("Missing Laguna weight \(key)")
+                    }
+                    return value
+                }
+                guard experts.allSatisfy({ $0.shape == experts[0].shape && $0.dtype == experts[0].dtype }) else {
+                    throw ModelLoadError.invalidConfig("Inconsistent Laguna expert tensors for \(mlp).\(field)")
+                }
+                weights["\(mlp).switch_mlp.\(field)"] = stacked(experts)
+            }
+        }
+    }
+    return weights
+}
+
 func loadQwen3MoE(configData: Data, directory: URL) throws -> LoadedModel {
     let config = try JSONDecoder().decode(Qwen3MoEConfig.self, from: configData)
     let model = Qwen3MoEForCausalLM(config)
