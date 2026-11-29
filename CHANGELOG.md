@@ -17,6 +17,9 @@ reverse chronological order. Versioning follows
 - Run LiquidAI's LFM3 models natively, starting with `lfm3-1.7b` (about 945 MB
   at 4-bit), including its reasoning template and XML tool calls in `krill code`
   and the server.
+- Run GLM-4.7-Flash natively with `glm-4.7-flash` (about 16 GB at 4-bit),
+  including its thinking template and XML tool calls in `krill code` and the
+  server.
 
 ## [0.29.0] - 2026-11-26
 
