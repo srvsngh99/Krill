@@ -130,6 +130,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
     /// "glm4"). Distinct native runtime from the legacy ChatGLM `.glm`: separate
     /// q/k/v/o projections, four-RMSNorm sandwich, partial RoPE, fused gate_up.
     case glm4
+    case glm4MoeLite = "glm4_moe_lite"
     case deepseek
     /// Unlimited-OCR (DeepSeek-OCR): native multimodal OCR. A DeepSeek-MoE
     /// language backbone (use_mla:false standard attention) + the native
@@ -301,6 +302,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
         if archLower.contains("gemma4unified") { return .gemma4Unified }
         if archLower.contains("gemma4") { return .gemma4 }
         if archLower.contains("gemma") { return .gemma }
+        if archLower.contains("glm4moelite") { return .glm4MoeLite }
         if archLower.contains("chatglm") || archLower.contains("glm") { return .glm }
         if archLower.contains("lfm3") { return .lfm3 }
         if archLower.contains("nanbeige") { return .nanbeige }
@@ -368,6 +370,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
         case "mixtral", "qwen3_moe", "qwen2_moe", "olmoe": return .moe
         case "phi", "phi3": return .phi
         case "glm4": return .glm4
+        case "glm4_moe_lite": return .glm4MoeLite
         case "chatglm", "glm", "glm4_moe": return .glm
         case "lfm3": return .lfm3
         case "nanbeige": return .nanbeige

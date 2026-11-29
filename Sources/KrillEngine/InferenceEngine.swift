@@ -1197,6 +1197,7 @@ public final class InferenceEngine: @unchecked Sendable {
             promptBuilder = "modelfileTemplateOverride"
             promptTokensBuilt = tokenizer.encodeWithoutExtraBOS(rendered)
         } else if thinkingExplicit, archAdapter.tokenizerPrompt != .lfm3,
+                  archAdapter.tokenizerPrompt != .glm4MoeLite,
                   let thinking = tokenizer.enableThinkingPrompt(
                       messages: preparedMessages, on: effectiveThinking) {
             // Thinking was explicitly decided (flag or env) AND the template has an
@@ -1213,6 +1214,11 @@ public final class InferenceEngine: @unchecked Sendable {
             // `family == "..."` compares.
             promptBuilder = "\(archAdapter.tokenizerPrompt)"
             switch archAdapter.tokenizerPrompt {
+            case .glm4MoeLite:
+                prependThinkingTag = !thinkingExplicit || effectiveThinking
+                let prompt = KrillTokenizer.glm4MoeLitePrompt(
+                    messages: preparedMessages, enableThinking: prependThinkingTag)
+                promptTokensBuilt = tokenizer.encodeWithoutSpecialTokens(prompt)
             case .lfm3:
                 prependThinkingTag = !thinkingExplicit || effectiveThinking
                 let prompt = KrillTokenizer.lfm3Prompt(

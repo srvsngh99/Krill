@@ -289,7 +289,7 @@ public struct AgentLoop: Sendable {
                     let invocation = ToolInvocation(
                         name: call.name, argumentsJSON: args, result: result)
                     invocations.append(invocation)
-                    if format == .lfm3 {
+                    if format == .lfm3 || format == .glm4MoeLite {
                         messages.append(["role": "tool", "content": result.content])
                     } else {
                         messages.append([

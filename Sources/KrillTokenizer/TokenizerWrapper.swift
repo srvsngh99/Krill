@@ -1010,6 +1010,47 @@ public final class KrillTokenizer: @unchecked Sendable {
         return out
     }
 
+    public static func glm4MoeLitePrompt(
+        messages: [[String: String]], enableThinking: Bool = true, clearThinking: Bool = true
+    ) -> String {
+        let lastUser = messages.lastIndex { $0["role"] == "user" } ?? -1
+        var prompt = "[gMASK]<sop>"
+        for (index, message) in messages.enumerated() {
+            let raw = message["content"] ?? ""
+            switch message["role"] {
+            case "system", "tools":
+                prompt += "<|system|>" + raw
+            case "user":
+                prompt += "<|user|>" + raw
+            case "assistant":
+                let reasoning: String
+                let content: String
+                if let explicit = message["reasoning_content"] {
+                    reasoning = explicit
+                    content = raw
+                } else {
+                    let parts = raw.components(separatedBy: "</think>")
+                    reasoning = parts.count > 1
+                        ? parts[0].components(separatedBy: "<think>").last ?? "" : ""
+                    content = parts.last ?? ""
+                }
+                prompt += "<|assistant|>"
+                if (!clearThinking || index > lastUser) && !reasoning.isEmpty {
+                    prompt += "<think>" + reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                prompt += "</think>" + content.trimmingCharacters(in: .whitespacesAndNewlines)
+            case "tool":
+                if index == 0 || messages[index - 1]["role"] != "tool" {
+                    prompt += "<|observation|>"
+                }
+                prompt += "<tool_response>" + raw + "</tool_response>"
+            default:
+                continue
+            }
+        }
+        return prompt + "<|assistant|>" + (enableThinking ? "<think>" : "</think>")
+    }
+
     public static func lfm3Prompt(messages: [[String: String]], enableThinking: Bool = true) -> String {
         let lastUser = messages.lastIndex { $0["role"] == "user" } ?? -1
         var prompt = "<|startoftext|>"

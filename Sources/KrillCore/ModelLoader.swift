@@ -1610,6 +1610,28 @@ func loadOLMoE(configData: Data, directory: URL) throws -> LoadedModel {
     )
 }
 
+func loadGlm4MoeLite(configData: Data, directory: URL) throws -> LoadedModel {
+    let config = try JSONDecoder().decode(Glm4MoeLiteConfig.self, from: configData)
+    guard let quantization = config.quantization, quantization.mode == "affine" else {
+        throw ModelLoadError.unsupportedArchitecture(
+            "GLM-4.7-Flash requires an affine-quantized MLX checkpoint such as glm-4.7-flash")
+    }
+    let model = DeepSeekForCausalLM(config.backbone)
+    try loadWeights(
+        into: model, from: directory, quantization: quantization,
+        keyRewrite: config.discardPredictionLayers, strictVerify: true)
+    return LoadedModel(
+        module: model,
+        numLayers: config.numHiddenLayers,
+        family: Glm4MoeLiteConfig.modelType,
+        forward: { tokens, caches in model(tokens, caches: caches as? [KVCache]) },
+        prefillForward: { tokens, caches in
+            model(tokens, caches: caches as? [KVCache], lastTokenOnly: true)
+        },
+        multimodalForward: nil,
+        vocabSize: config.vocabSize)
+}
+
 func loadDeepSeek(configData: Data, directory: URL) throws -> LoadedModel {
     let config = try JSONDecoder().decode(DeepSeekConfig.self, from: configData)
     // DeepSeek-V2 / V2-Lite use the `kv_b_proj` MLA expansion; V3 (and V3.2)

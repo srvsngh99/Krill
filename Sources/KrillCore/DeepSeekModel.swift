@@ -127,14 +127,16 @@ public struct DeepSeekConfig: ModelConfig, Codable, Sendable {
     /// is a tracked follow-up (docs/BACKLOG.md), and the 671B V3 is RAM-blocked
     /// on a 24 GB host regardless.
     public var usesAbsorbedMLA: Bool {
-        modelType == "deepseek_v3" || modelType == "deepseek_v32"
+        modelType == "deepseek_v3" || modelType == "deepseek_v32" || isGlm4MoeLite
     }
+
+    var isGlm4MoeLite: Bool { modelType == Glm4MoeLiteConfig.modelType }
 
     /// Whether layer `i` is a sparse MoE layer. The first
     /// `firstKDenseReplace` layers (and any off the `moeLayerFreq` cadence)
     /// use a plain dense MLP.
     public func isMoELayer(_ i: Int) -> Bool {
-        i >= firstKDenseReplace && i % moeLayerFreq == 0
+        (!isGlm4MoeLite || nRoutedExperts > 0) && i >= firstKDenseReplace && i % moeLayerFreq == 0
     }
 
     enum CodingKeys: String, CodingKey {
@@ -173,43 +175,50 @@ public struct DeepSeekConfig: ModelConfig, Codable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
+        try self.init(from: decoder, modelTypeOverride: nil)
+    }
+
+    init(from decoder: Decoder, modelTypeOverride: String?) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        modelType = try modelTypeOverride ?? c.decodeIfPresent(String.self, forKey: .modelType) ?? "deepseek_v2"
+        let glm = modelType == Glm4MoeLiteConfig.modelType
         hiddenSize = try c.decode(Int.self, forKey: .hiddenSize)
         intermediateSize = try c.decode(Int.self, forKey: .intermediateSize)
         moeIntermediateSize = try c.decodeIfPresent(Int.self, forKey: .moeIntermediateSize)
-            ?? intermediateSize
+            ?? (glm ? 1536 : intermediateSize)
         numHiddenLayers = try c.decode(Int.self, forKey: .numHiddenLayers)
         numAttentionHeads = try c.decode(Int.self, forKey: .numAttentionHeads)
         numKeyValueHeads = try c.decodeIfPresent(Int.self, forKey: .numKeyValueHeads)
             ?? (try c.decode(Int.self, forKey: .numAttentionHeads))
         vocabSize = try c.decode(Int.self, forKey: .vocabSize)
-        rmsNormEps = try c.decodeIfPresent(Float.self, forKey: .rmsNormEps) ?? 1e-6
-        ropeTheta = try c.decodeIfPresent(Float.self, forKey: .ropeTheta) ?? 10000.0
+        rmsNormEps = try c.decodeIfPresent(Float.self, forKey: .rmsNormEps) ?? (glm ? 1e-5 : 1e-6)
+        ropeTheta = try c.decodeIfPresent(Float.self, forKey: .ropeTheta) ?? (glm ? 1_000_000 : 10_000)
         maxPositionEmbeddings = try c.decodeIfPresent(Int.self, forKey: .maxPositionEmbeddings)
-            ?? 2048
+            ?? (glm ? 202752 : 2048)
         quantization = try c.decodeIfPresent(QuantizationConfig.self, forKey: .quantization)
         attentionBias = try c.decodeIfPresent(Bool.self, forKey: .attentionBias) ?? false
 
-        qLoraRank = try c.decodeIfPresent(Int.self, forKey: .qLoraRank)
+        qLoraRank = glm && !c.contains(.qLoraRank) ? 768 : try c.decodeIfPresent(Int.self, forKey: .qLoraRank)
         kvLoraRank = try c.decodeIfPresent(Int.self, forKey: .kvLoraRank) ?? 512
         qkRopeHeadDim = try c.decodeIfPresent(Int.self, forKey: .qkRopeHeadDim) ?? 64
-        qkNopeHeadDim = try c.decodeIfPresent(Int.self, forKey: .qkNopeHeadDim) ?? 128
-        vHeadDim = try c.decodeIfPresent(Int.self, forKey: .vHeadDim) ?? 128
+        qkNopeHeadDim = try c.decodeIfPresent(Int.self, forKey: .qkNopeHeadDim) ?? (glm ? 192 : 128)
+        vHeadDim = try c.decodeIfPresent(Int.self, forKey: .vHeadDim) ?? (glm ? 256 : 128)
 
-        nRoutedExperts = try c.decodeIfPresent(Int.self, forKey: .nRoutedExperts) ?? 64
-        nSharedExperts = try c.decodeIfPresent(Int.self, forKey: .nSharedExperts) ?? 0
-        numExpertsPerToken = try c.decodeIfPresent(Int.self, forKey: .numExpertsPerToken) ?? 6
-        routedScalingFactor = try c.decodeIfPresent(Float.self, forKey: .routedScalingFactor) ?? 1.0
-        topkMethod = try c.decodeIfPresent(String.self, forKey: .topkMethod) ?? "greedy"
-        scoringFunc = try c.decodeIfPresent(String.self, forKey: .scoringFunc) ?? "softmax"
-        normTopKProb = try c.decodeIfPresent(Bool.self, forKey: .normTopKProb) ?? false
+        nRoutedExperts = try c.decodeIfPresent(Int.self, forKey: .nRoutedExperts)
+            ?? (glm && c.contains(.nRoutedExperts) ? 0 : 64)
+        nSharedExperts = try c.decodeIfPresent(Int.self, forKey: .nSharedExperts)
+            ?? (glm && !c.contains(.nSharedExperts) ? 1 : 0)
+        numExpertsPerToken = try c.decodeIfPresent(Int.self, forKey: .numExpertsPerToken) ?? (glm ? 4 : 6)
+        routedScalingFactor = try c.decodeIfPresent(Float.self, forKey: .routedScalingFactor) ?? (glm ? 1.8 : 1)
+        topkMethod = try c.decodeIfPresent(String.self, forKey: .topkMethod) ?? (glm ? "noaux_tc" : "greedy")
+        scoringFunc = try c.decodeIfPresent(String.self, forKey: .scoringFunc) ?? (glm ? "sigmoid" : "softmax")
+        normTopKProb = try c.decodeIfPresent(Bool.self, forKey: .normTopKProb) ?? glm
         nGroup = try c.decodeIfPresent(Int.self, forKey: .nGroup) ?? 1
         topkGroup = try c.decodeIfPresent(Int.self, forKey: .topkGroup) ?? 1
-        firstKDenseReplace = try c.decodeIfPresent(Int.self, forKey: .firstKDenseReplace) ?? 0
+        firstKDenseReplace = try c.decodeIfPresent(Int.self, forKey: .firstKDenseReplace) ?? (glm ? 1 : 0)
         moeLayerFreq = try c.decodeIfPresent(Int.self, forKey: .moeLayerFreq) ?? 1
         ropeScaling = try c.decodeIfPresent(DeepSeekRopeScaling.self, forKey: .ropeScaling)
             ?? DeepSeekRopeScaling()
-        modelType = try c.decodeIfPresent(String.self, forKey: .modelType) ?? "deepseek_v2"
         useMLA = try c.decodeIfPresent(Bool.self, forKey: .useMLA) ?? true
         slidingWindowSize = try c.decodeIfPresent(Int.self, forKey: .slidingWindowSize)
     }
@@ -590,6 +599,8 @@ class DeepSeekV3Attention: Module {
     let vHeadDim: Int
     let qHeadDim: Int
     let scale: Float
+    let plainRopeBase: Float?
+    let usesBooleanCausalMask: Bool
 
     @ModuleInfo(key: "q_proj") var qProj: Linear?
     @ModuleInfo(key: "q_a_proj") var qAProj: Linear?
@@ -611,6 +622,9 @@ class DeepSeekV3Attention: Module {
         self.qkNopeHeadDim = config.qkNopeHeadDim
         self.vHeadDim = config.vHeadDim
         self.qHeadDim = config.qkNopeHeadDim + config.qkRopeHeadDim
+        self.plainRopeBase = config.isGlm4MoeLite && config.ropeScaling.factor == 1
+            ? config.ropeTheta : nil
+        self.usesBooleanCausalMask = config.isGlm4MoeLite
 
         var s = 1.0 / Float(qHeadDim).squareRoot()
         if config.ropeScaling.mscaleAllDim != 0 {
@@ -621,11 +635,12 @@ class DeepSeekV3Attention: Module {
 
         let dim = config.hiddenSize
         let bias = config.attentionBias
+        let normEps: Float = config.isGlm4MoeLite ? config.rmsNormEps : 1e-6
         if let qLora = config.qLoraRank {
             _qAProj = ModuleInfo(
                 wrappedValue: Linear(dim, qLora, bias: bias), key: "q_a_proj")
             _qANorm = ModuleInfo(
-                wrappedValue: RMSNorm(dimensions: qLora, eps: 1e-6), key: "q_a_layernorm")
+                wrappedValue: RMSNorm(dimensions: qLora, eps: normEps), key: "q_a_layernorm")
             _qBProj = ModuleInfo(
                 wrappedValue: Linear(qLora, numHeads * qHeadDim, bias: false), key: "q_b_proj")
         } else {
@@ -637,7 +652,7 @@ class DeepSeekV3Attention: Module {
             wrappedValue: Linear(dim, kvLoraRank + qkRopeHeadDim, bias: bias),
             key: "kv_a_proj_with_mqa")
         _kvANorm = ModuleInfo(
-            wrappedValue: RMSNorm(dimensions: kvLoraRank, eps: 1e-6), key: "kv_a_layernorm")
+            wrappedValue: RMSNorm(dimensions: kvLoraRank, eps: normEps), key: "kv_a_layernorm")
         // embed_q: per-head [numHeads, kvLoraRank, qkNopeHeadDim]; unembed_out:
         // [numHeads, vHeadDim, kvLoraRank]. quantization (group_size / bits)
         // comes from the checkpoint, matching how mlx-lm quantizes these.
@@ -684,7 +699,13 @@ class DeepSeekV3Attention: Module {
         var kvLatent = kvANorm(compressedKv).reshaped(B, 1, L, kvLoraRank)
 
         // RoPE on the rope slice only (the nope slice is rope-free).
-        if let rowOffsets {
+        if let base = plainRopeBase, rowOffsets == nil {
+            let offset = cache?.sequenceLength ?? 0
+            qPe = MLXFast.RoPE(qPe, dimensions: qkRopeHeadDim, traditional: true,
+                              base: base, scale: 1, offset: offset)
+            kPe = MLXFast.RoPE(kPe, dimensions: qkRopeHeadDim, traditional: true,
+                              base: base, scale: 1, offset: offset)
+        } else if let rowOffsets {
             qPe = rope.perRow(qPe, offsets: rowOffsets)
             kPe = rope.perRow(kPe, offsets: rowOffsets)
         } else {
@@ -704,7 +725,10 @@ class DeepSeekV3Attention: Module {
         // mask (additive float; nil at decode) is added on top.
         var peBias = matmul(qPe * scale, kPe.swappedAxes(-1, -2))   // [B, H, L, Lk]
         if let mask {
-            peBias = peBias + mask
+            let maskedScore = Float(peBias.dtype.finfo?.min ?? -.infinity)
+            peBias = usesBooleanCausalMask
+                ? MLX.where(mask .== 0, peBias, MLXArray(maskedScore).asType(peBias.dtype))
+                : peBias + mask
         }
 
         let qAttn: MLXArray
@@ -740,8 +764,10 @@ class DeepSeekMLP: Module {
     @ModuleInfo(key: "gate_proj") var gateProj: Linear
     @ModuleInfo(key: "up_proj") var upProj: Linear
     @ModuleInfo(key: "down_proj") var downProj: Linear
+    let usesFusedSwiGLU: Bool
 
-    init(hiddenSize: Int, intermediateSize: Int) {
+    init(hiddenSize: Int, intermediateSize: Int, usesFusedSwiGLU: Bool = true) {
+        self.usesFusedSwiGLU = usesFusedSwiGLU
         _gateProj = ModuleInfo(
             wrappedValue: Linear(hiddenSize, intermediateSize, bias: false), key: "gate_proj")
         _upProj = ModuleInfo(
@@ -751,7 +777,11 @@ class DeepSeekMLP: Module {
     }
 
     func callAsFunction(_ x: MLXArray) -> MLXArray {
-        downProj(KrillKernels.fusedSwiGLU(gate: gateProj(x), up: upProj(x)))
+        let gate = gateProj(x)
+        let up = upProj(x)
+        return downProj(usesFusedSwiGLU
+            ? KrillKernels.fusedSwiGLU(gate: gate, up: up)
+            : MoEActivation.swiglu(gate, up))
     }
 }
 
@@ -781,6 +811,7 @@ class DeepSeekMoEGate: Module {
     let topkGroup: Int
     let groupTop2Sum: Bool   // V3 noaux_tc uses top-2 sum; V2 group uses max
     let normTopK: Bool
+    let usesPartitionRouting: Bool
 
     init(_ config: DeepSeekConfig) {
         self.topK = config.numExpertsPerToken
@@ -791,6 +822,7 @@ class DeepSeekMoEGate: Module {
         self.topkGroup = config.topkGroup
         self.groupTop2Sum = config.topkMethod == "noaux_tc"
         self.normTopK = config.normTopKProb
+        self.usesPartitionRouting = config.isGlm4MoeLite
 
         _weight = ParameterInfo(
             wrappedValue: MLXArray.zeros([config.nRoutedExperts, config.hiddenSize]),
@@ -821,29 +853,29 @@ class DeepSeekMoEGate: Module {
         if nGroup > 1 {
             let perGroup = numExperts / nGroup
             var s = scores.reshaped(N, nGroup, perGroup)
-            let groupScores: MLXArray
-            if groupTop2Sum {
-                let asc = sorted(s, axis: -1)                  // ascending
-                let top2 = asc[0..., 0..., (perGroup - 2) ..< perGroup]
-                groupScores = top2.sum(axis: -1)               // [N, nGroup]
+            let groupScores = groupTop2Sum ? top(s, k: 2, axis: -1).sum(axis: -1) : s.max(axis: -1)
+            if usesPartitionRouting {
+                let maskedCount = nGroup - topkGroup
+                if maskedCount > 0 {
+                    let groups = argPartition(groupScores, kth: maskedCount - 1, axis: -1)
+                    let removed = groups[0..., 0 ..< maskedCount].expandedDimensions(axis: -1)
+                    s = putAlong(s, removed, values: MLXArray(Float(0)), axis: 1)
+                }
             } else {
-                groupScores = s.max(axis: -1)                  // [N, nGroup]
+                let ranks = argSort(argSort(-groupScores, axis: -1), axis: -1)
+                let keep = (ranks .< MLXArray(Int32(topkGroup))).reshaped(N, nGroup, 1)
+                s = MLX.where(keep, s, MLXArray(Float(0)).asType(s.dtype))
             }
-            // Keep the top `topkGroup` groups; zero the rest.
-            let negG = MLXArray(0) - groupScores
-            let gSort = argSort(negG, axis: -1)
-            let gRank = argSort(gSort, axis: -1)
-            let keep = (gRank .< MLXArray(Int32(topkGroup))).reshaped(N, nGroup, 1)
-            s = MLX.where(keep, s, MLXArray(Float(0)).asType(s.dtype))
             scores = s.reshaped(N, numExperts)
         }
 
-        let neg = MLXArray(0) - scores
-        let sortedByScore = argSort(neg, axis: -1)
-        let inds = sortedByScore[0..., 0 ..< topK]             // [N, topK]
+        let ranked = usesPartitionRouting
+            ? argPartition(-scores, kth: topK - 1, axis: -1) : argSort(-scores, axis: -1)
+        let inds = ranked[0..., 0 ..< topK]
         var w = takeAlong(orig, inds, axis: 1)                 // [N, topK] (unbiased)
         if topK > 1 && normTopK {
-            w = w / w.sum(axis: -1, keepDims: true)
+            let total = w.sum(axis: -1, keepDims: true)
+            w = w / (usesPartitionRouting ? total + 1e-20 : total)
         }
         w = w * routedScaling
         return (inds.asType(.int32), w)
@@ -859,18 +891,21 @@ class DeepSeekMoE: Module {
 
     let numExperts: Int
     let topK: Int
-    private let accumulator: ExpertCountAccumulator
+    let usesFloat32RoutingWeights: Bool
+    private let accumulator: ExpertCountAccumulator?
 
     var cumulativeExpertCounts: [Int] {
+        guard let accumulator else { return [] }
         eval(accumulator.counts)
         return accumulator.counts.asArray(Int32.self).map(Int.init)
     }
-    var pendingExpertCounts: MLXArray { accumulator.counts }
+    var pendingExpertCounts: MLXArray? { accumulator?.counts }
 
     init(_ config: DeepSeekConfig) {
         self.numExperts = config.nRoutedExperts
         self.topK = config.numExpertsPerToken
-        self.accumulator = ExpertCountAccumulator(numExperts: config.nRoutedExperts)
+        self.usesFloat32RoutingWeights = config.isGlm4MoeLite
+        self.accumulator = config.isGlm4MoeLite ? nil : ExpertCountAccumulator(numExperts: config.nRoutedExperts)
 
         _gate = ModuleInfo(wrappedValue: DeepSeekMoEGate(config), key: "gate")
         let groupSize = config.quantization?.groupSize ?? 64
@@ -894,7 +929,8 @@ class DeepSeekMoE: Module {
             _sharedExperts = ModuleInfo(
                 wrappedValue: DeepSeekMLP(
                     hiddenSize: config.hiddenSize,
-                    intermediateSize: config.moeIntermediateSize * config.nSharedExperts),
+                    intermediateSize: config.moeIntermediateSize * config.nSharedExperts,
+                    usesFusedSwiGLU: !config.isGlm4MoeLite),
                 key: "shared_experts")
         }
     }
@@ -908,13 +944,15 @@ class DeepSeekMoE: Module {
 
         let (inds, weights) = gate(flat)  // [N, topK], [N, topK]
 
-        let expertRange = MLXArray(Int32(0) ..< Int32(numExperts))
-        let oneHot = inds.reshaped(N * topK, 1) .== expertRange
-        accumulator.counts = accumulator.counts + oneHot.asType(.int32).sum(axis: 0)
+        if let accumulator {
+            let expertRange = MLXArray(Int32(0) ..< Int32(numExperts))
+            let oneHot = inds.reshaped(N * topK, 1) .== expertRange
+            accumulator.counts = accumulator.counts + oneHot.asType(.int32).sum(axis: 0)
+        }
 
         let expertOut = switchMLP(flat, indices: inds)        // [N, topK, H]
-        var y = (expertOut * weights.asType(expertOut.dtype).reshaped(N, topK, 1))
-            .sum(axis: 1)                                      // [N, H]
+        let routingWeights = usesFloat32RoutingWeights ? weights : weights.asType(expertOut.dtype)
+        var y = (expertOut * routingWeights.reshaped(N, topK, 1)).sum(axis: 1).asType(expertOut.dtype)
         if let sharedExperts {
             y = y + sharedExperts(flat)                        // shared added directly (no gate)
         }
@@ -922,7 +960,7 @@ class DeepSeekMoE: Module {
     }
 
     func resetUtilizationStats() {
-        accumulator.counts = MLXArray.zeros([numExperts], dtype: .int32)
+        accumulator?.counts = MLXArray.zeros([numExperts], dtype: .int32)
     }
 }
 
@@ -953,7 +991,8 @@ class DeepSeekDecoderLayer: Module {
         self.isMoE = config.isMoELayer(layerIndex)
         let mlpModule: Module = isMoE
             ? DeepSeekMoE(config)
-            : DeepSeekMLP(hiddenSize: config.hiddenSize, intermediateSize: config.intermediateSize)
+            : DeepSeekMLP(hiddenSize: config.hiddenSize, intermediateSize: config.intermediateSize,
+                          usesFusedSwiGLU: !config.isGlm4MoeLite)
         _mlp = ModuleInfo(wrappedValue: mlpModule, key: "mlp")
         _inputLayernorm = ModuleInfo(
             wrappedValue: RMSNorm(dimensions: config.hiddenSize, eps: config.rmsNormEps),

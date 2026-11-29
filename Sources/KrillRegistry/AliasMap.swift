@@ -373,6 +373,10 @@ private let aliases: [String: ResolvedModel] = [
         repo: "mlx-community/glm-4-9b-chat-4bit",
         name: "glm-4-9b", family: .glm, params: "9B", quant: "4bit", context: 131072),
 
+    "glm-4.7-flash": ResolvedModel(
+        repo: "mlx-community/GLM-4.7-Flash-4bit",
+        name: "glm-4.7-flash", family: .glm4MoeLite, params: "30B", quant: "4bit", context: 202752),
+
     // GLM-4-0414 / GLM-Z1 generation (arch Glm4ForCausalLM -> `.glm4` /
     // `loadGlm4`, the native Swift+MLX runtime in Glm4Model.swift). mlx-community
     // already hosts these MLX weights, so the aliases point straight at them.
