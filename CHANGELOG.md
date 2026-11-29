@@ -26,6 +26,9 @@ reverse chronological order. Versioning follows
 - Run Poolside's Laguna-XS.2 natively with `laguna-xs.2` (about 19 GB at
   4-bit), with its reasoning switch and native tool calls in `krill code` and
   the server.
+- Run JetBrains Mellum2.1 Thinking natively from a local MLX checkpoint (for
+  example the 6-bit `mlx-community/Mellum2.1-12B-A2.5B-Thinking-6bit`), with its
+  thinking template and JSON tool calls in `krill code` and the server.
 
 ### Changed
 

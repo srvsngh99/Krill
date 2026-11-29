@@ -1619,6 +1619,50 @@ func loadQwen3MoE(configData: Data, directory: URL) throws -> LoadedModel {
     )
 }
 
+func loadMellum(configData: Data, directory: URL) throws -> LoadedModel {
+    let config = try JSONDecoder().decode(MellumConfig.self, from: configData)
+    try config.validate()
+    var weights = try loadWeightArrays(from: directory)
+    if config.tieWordEmbeddings { weights.removeValue(forKey: "lm_head.weight") }
+    for layer in 0 ..< config.numHiddenLayers {
+        let mlp = "model.layers.\(layer).mlp"
+        for projection in ["gate_proj", "up_proj", "down_proj"] {
+            guard weights["\(mlp).experts.0.\(projection).weight"] != nil else { continue }
+            let key = "\(mlp).switch_mlp.\(projection).weight"
+            let experts = (0 ..< config.numExperts).compactMap {
+                weights.removeValue(forKey: "\(mlp).experts.\($0).\(projection).weight")
+            }
+            guard weights[key] == nil, experts.count == config.numExperts,
+                  experts.dropFirst().allSatisfy({ $0.shape == experts[0].shape }) else {
+                throw ModelLoadError.invalidConfig("Invalid Mellum expert weights for \(key)")
+            }
+            weights[key] = stacked(experts)
+        }
+    }
+    func packing(_ path: String) -> (Int, Int, QuantizationMode)? {
+        guard weights[path + ".scales"] != nil, let q = config.quantization else { return nil }
+        let effective = q.effective(for: path)
+        return (effective.groupSize, effective.bits, mlxQuantizationMode(effective.mode))
+    }
+    let model = MellumForCausalLM(config) { layer, projection, input, output in
+        if let (group, bits, mode) = packing("model.layers.\(layer).mlp.switch_mlp." + projection) {
+            return MoEQuantizedSwitchedLinear(inputDims: input, outputDims: output,
+                                             numExperts: config.numExperts, groupSize: group,
+                                             bits: bits, mode: mode)
+        }
+        return MoESwitchedLinear(weight: MLXArray.zeros([config.numExperts, output, input]))
+    }
+    quantize(model: model) { path, _ in packing(path) }
+    try model.update(
+        parameters: ModuleParameters.unflattened(weights.map { ($0.key, $0.value) }),
+        verify: [.allModelKeysSet, .shapeMismatch, .noUnusedKeys])
+    return LoadedModel(
+        module: model, numLayers: config.numHiddenLayers, family: "mellum",
+        forward: { tokens, caches in model(tokens, caches: caches) },
+        prefillForward: { tokens, caches in model(tokens, caches: caches, lastTokenOnly: true) },
+        vocabSize: config.vocabSize, cacheSpec: config.cacheSpec)
+}
+
 func loadMixtral(configData: Data, directory: URL) throws -> LoadedModel {
     let config = try JSONDecoder().decode(MixtralConfig.self, from: configData)
     let model = MixtralForCausalLM(config)

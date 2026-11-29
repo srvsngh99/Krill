@@ -41,7 +41,7 @@ The cache lives at `~/.krill/catalog.json`
 
 `family` must be a known `ModelFamily` raw value (`llama`, `qwen`,
 `mistral`, `gemma`, `gemma4`, `phi`, `glm`, `glm4_moe_lite`, `deepseek`, `bert`,
-`qwen2_5_vl`, `qwen3_5_moe`, `moe`, `reranker`, `lfm3`, `laguna`). A catalog whose `schemaVersion` this
+`qwen2_5_vl`, `qwen3_5_moe`, `moe`, `reranker`, `lfm3`, `laguna`, `mellum`). A catalog whose `schemaVersion` this
 build does not recognize is ignored rather than mis-decoded.
 
 The built-in `glm-4.7-flash` alias resolves to `mlx-community/GLM-4.7-Flash-4bit`

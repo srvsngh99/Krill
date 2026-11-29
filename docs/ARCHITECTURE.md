@@ -83,8 +83,9 @@ Native runtimes include dense Llama, Qwen, Mistral, Gemma, Phi and GLM variants,
 Qwen3.5's hybrid linear and full attention, and LFM3's cached short convolutions
 with full and sliding attention. Nanbeige 4.2 runs its block stack twice over the
 same weights and uses separate KV slots for each pass. Native switched-MoE
-families include [Qwen3.5 MoE](QWEN35_MOE.md), Qwen3 MoE, Mixtral, OLMoE, DeepSeek, GLM-4.7-Flash, and [Laguna](LAGUNA.md). Separate native paths serve
-embedding encoders and cross-encoder rerankers. [LFM3 model details](LFM3.md)
+families include [Qwen3.5 MoE](QWEN35_MOE.md), Qwen3 MoE, Mixtral, OLMoE, DeepSeek,
+GLM-4.7-Flash, [Laguna](LAGUNA.md), and [Mellum](MELLUM.md). Separate native paths
+serve embedding encoders and cross-encoder rerankers. [LFM3 model details](LFM3.md)
 [GLM-4.7-Flash model details](GLM47_FLASH.md)
 
 Architecture detection is a declarative, ordered table

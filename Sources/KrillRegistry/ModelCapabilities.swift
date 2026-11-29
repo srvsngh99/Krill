@@ -95,7 +95,7 @@ public enum ModelCapabilities {
             return [.textGeneration, .tools]
         case .laguna:
             return [.textGeneration, .moe, .tools]
-        case .llama, .qwen, .qwen35MoE, .lfm3, .glm4MoeLite:
+        case .llama, .qwen, .qwen35MoE, .lfm3, .glm4MoeLite, .mellum:
             return [.textGeneration, .tools]
         case .nanbeige:
             // Nanbeige 4.2 is trained for agentic tool use and its own chat
@@ -236,7 +236,7 @@ public enum ModelCapabilities {
             // is also unparsed — see `chatTemplate` — so `.tools` stays off.
             // Regenerate the gate with `tools/verify_muse_glimmer_parity.py`.
             return .experimental
-        case .lfm3, .glm4MoeLite, .qwen35MoE, .laguna:
+        case .lfm3, .glm4MoeLite, .qwen35MoE, .laguna, .mellum:
             return .experimental
         case .qwen35:
             // Ornith-9B (qwen3_5): the native GatedDeltaNet + full-attention

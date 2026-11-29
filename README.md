@@ -183,7 +183,7 @@ krill pull unlimited-ocr     # native document/image OCR (DeepSeek-OCR)
 krill pull mlx-community/Meta-Llama-3.1-8B-Instruct-4bit   # …or any mlx-community repo
 ```
 
-Native text also runs Phi, GLM-4, Mixtral, OLMoE, and DeepSeek-V2/V3, plus an 11-architecture embedding/reranker stack. `krill pull embeddinggemma-2` adds multimodal embeddings: text, image, audio and video, alone or mixed in one vector, on `/v1/embeddings` and `/api/embed` ([details](docs/EMBEDDINGGEMMA2.md)). Vision serving adds LLaVA-1.5, Llama-3.2-Vision (mllama, multi-image), and Qwen2.5-VL. [Laguna model details](docs/LAGUNA.md) · [LFM3 model details](docs/LFM3.md) · [GLM-4.7-Flash model details](docs/GLM47_FLASH.md)
+Native text also runs Phi, GLM-4, Mixtral, OLMoE, [Mellum2.1 Thinking](docs/MELLUM.md), and DeepSeek-V2/V3, plus an 11-architecture embedding/reranker stack. `krill pull embeddinggemma-2` adds multimodal embeddings: text, image, audio and video, alone or mixed in one vector, on `/v1/embeddings` and `/api/embed` ([details](docs/EMBEDDINGGEMMA2.md)). Vision serving adds LLaVA-1.5, Llama-3.2-Vision (mllama, multi-image), and Qwen2.5-VL. [Laguna model details](docs/LAGUNA.md) · [LFM3 model details](docs/LFM3.md) · [GLM-4.7-Flash model details](docs/GLM47_FLASH.md)
 
 **Formats:** not anything-goes — Krill is MLX-native. It runs **MLX-format** checkpoints (safetensors) in 4-bit, 8-bit, `nvfp4` (mixed-precision 4-bit-float), or bf16/fp16 — **GGUF is not supported**. Any `mlx-community` model of a supported architecture loads as-is; convert other Hugging Face checkpoints with `krill quantize <hf-path>`.
 
