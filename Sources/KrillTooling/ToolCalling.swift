@@ -50,6 +50,7 @@ public enum ToolCalling {
         case qwen
         case lfm3
         case glm4MoeLite
+        case mellum
         case mistral
         case phi
         /// Pythonic calls: `name(arg=val)`, `tools.name(arg=val)`, and fenced
@@ -89,6 +90,7 @@ public enum ToolCalling {
             case .qwen: return .qwen
             case .lfm3: return .lfm3
             case .glm4MoeLite: return .glm4MoeLite
+            case .mellum: return .mellum
             case .mistral: return .mistral
             case .phi: return .phi
             }
@@ -104,6 +106,7 @@ public enum ToolCalling {
             case "qwen": return .qwen
             case "lfm3": return .lfm3
             case "glm4_moe_lite": return .glm4MoeLite
+            case "mellum": return .mellum
             case "mistral": return .mistral
             case "phi": return .phi
             case "pythonic": return .pythonic
@@ -173,6 +176,8 @@ public enum ToolCalling {
             injected = injectLlama(into: messages, tools: tools)
         case .qwen:
             injected = injectQwen(into: messages, tools: tools)
+        case .mellum:
+            return injectQwen(into: messages, tools: tools)
         case .lfm3:
             return injectLFM3(into: messages, tools: tools, addDirective: !hadSystem)
         case .glm4MoeLite:
@@ -859,6 +864,10 @@ public enum ToolCalling {
             result = extractXML(from: text, tools: tools, callPattern: lfm3Call, parameterPattern: lfm3Parameter)
         case .glm4MoeLite:
             result = extractXML(from: text, tools: tools, callPattern: glm4MoeLiteCall, parameterPattern: glm4MoeLiteParameter)
+        case .mellum:
+            let visible = text.drop(while: \.isWhitespace).hasPrefix("<think>")
+                ? ReasoningParser.strip(text).visible : text
+            result = extractHermes(from: visible, taggedOnly: true)
         case .mistral: result = extractMistral(from: text)
         case .phi: result = extractPhi(from: text)
         case .pythonic: result = extractPythonic(from: text, known: knownToolNames)
@@ -868,7 +877,7 @@ public enum ToolCalling {
         // function-calling, and what some agentic fine-tunes emit). Gated on the
         // names so a stray `func(...)` in prose is never a false call.
         if result.calls.isEmpty, !knownToolNames.isEmpty,
-           format != .pythonic, format != .lfm3, format != .glm4MoeLite {
+           format != .pythonic, format != .lfm3, format != .glm4MoeLite, format != .mellum {
             let py = extractPythonic(from: text, known: knownToolNames)
             if !py.calls.isEmpty { result = py }
         }
@@ -1359,7 +1368,7 @@ public enum ToolCalling {
         return out
     }
 
-    static func extractHermes(from text: String)
+    static func extractHermes(from text: String, taggedOnly: Bool = false)
         -> (calls: [ParsedToolCall], cleanedText: String)
     {
         var calls: [ParsedToolCall] = []
@@ -1368,7 +1377,7 @@ public enum ToolCalling {
         // For each opening sentinel, extract the first balanced JSON object
         // after it - tolerating a missing close tag, surrounding backticks,
         // and trailing punctuation (small models routinely do all three).
-        for (open, close) in pairs {
+        for (open, close) in taggedOnly ? Array(pairs.prefix(1)) : pairs {
             while let s = cleaned.range(of: open) {
                 let after = cleaned[s.upperBound...]
                 guard let (json, jsonEnd) = Self.firstJSONObject(in: after) else {
@@ -1393,7 +1402,7 @@ public enum ToolCalling {
             }
         }
 
-        if calls.isEmpty {
+        if !taggedOnly, calls.isEmpty {
             // Fenced ```json block whose object has BOTH `name` and
             // `arguments`. Requiring `arguments` avoids mistaking an echoed
             // tool *schema* (which has `parameters`/`properties`, not
@@ -1411,7 +1420,7 @@ public enum ToolCalling {
             }
         }
 
-        if calls.isEmpty {
+        if !taggedOnly, calls.isEmpty {
             // Bare JSON object with name + arguments (no sentinel).
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.hasPrefix("{"), trimmed.contains("\"arguments\""),

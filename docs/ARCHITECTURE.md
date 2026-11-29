@@ -83,7 +83,7 @@ Native runtimes include dense Llama, Qwen, Mistral, Gemma, Phi and GLM variants,
 Qwen3.5's hybrid linear and full attention, and LFM3's cached short convolutions
 with full and sliding attention. Nanbeige 4.2 runs its block stack twice over the
 same weights and uses separate KV slots for each pass. Native switched-MoE
-families include Qwen, Mixtral, OLMoE, DeepSeek, and GLM-4.7-Flash. Separate native paths serve
+families include Qwen, Mixtral, OLMoE, [Mellum](MELLUM.md), DeepSeek, and GLM-4.7-Flash. Separate native paths serve
 embedding encoders and cross-encoder rerankers. [LFM3 model details](LFM3.md)
 [GLM-4.7-Flash model details](GLM47_FLASH.md)
 

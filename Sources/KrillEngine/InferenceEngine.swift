@@ -1198,6 +1198,7 @@ public final class InferenceEngine: @unchecked Sendable {
             promptTokensBuilt = tokenizer.encodeWithoutExtraBOS(rendered)
         } else if thinkingExplicit, archAdapter.tokenizerPrompt != .lfm3,
                   archAdapter.tokenizerPrompt != .glm4MoeLite,
+                  archAdapter.tokenizerPrompt != .mellum,
                   let thinking = tokenizer.enableThinkingPrompt(
                       messages: preparedMessages, on: effectiveThinking) {
             // Thinking was explicitly decided (flag or env) AND the template has an
@@ -1218,6 +1219,10 @@ public final class InferenceEngine: @unchecked Sendable {
                 prependThinkingTag = !thinkingExplicit || effectiveThinking
                 let prompt = KrillTokenizer.glm4MoeLitePrompt(
                     messages: preparedMessages, enableThinking: prependThinkingTag)
+                promptTokensBuilt = tokenizer.encodeWithoutSpecialTokens(prompt)
+            case .mellum:
+                let prompt = KrillTokenizer.mellumPrompt(
+                    messages: preparedMessages, enableThinking: !thinkingExplicit || effectiveThinking)
                 promptTokensBuilt = tokenizer.encodeWithoutSpecialTokens(prompt)
             case .lfm3:
                 prependThinkingTag = !thinkingExplicit || effectiveThinking

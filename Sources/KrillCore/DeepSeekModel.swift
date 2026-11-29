@@ -233,13 +233,14 @@ private func yarnGetMscale(_ scale: Float, _ mscale: Float) -> Float {
 
 /// YaRN rotary embedding mirroring mlx-lm's `DeepseekV2YarnRotaryEmbedding`:
 /// precompute the interpolated/extrapolated frequency table and the
-/// attention `mscale`, then apply `mx.fast.rope(..., traditional: true,
-/// freqs:)`. Only the `qk_rope_head_dim` slice of Q/K is rotated.
+/// attention `mscale`, then apply `mx.fast.rope(..., freqs:)`. Only the `qk_rope_head_dim` slice of Q/K is rotated.
 final class DeepSeekYaRNRoPE {
     let freqs: MLXArray
     let mscale: Float
+    let traditional: Bool
 
-    init(dim: Int, base: Float, scaling: DeepSeekRopeScaling) {
+    init(dim: Int, base: Float, scaling: DeepSeekRopeScaling, traditional: Bool = true) {
+        self.traditional = traditional
         let factor = scaling.factor
         // mscale applied to the rotated activations before rope.
         self.mscale = yarnGetMscale(factor, scaling.mscale)
@@ -275,7 +276,7 @@ final class DeepSeekYaRNRoPE {
     func callAsFunction(_ x: MLXArray, offset: Int) -> MLXArray {
         let scaled = mscale != 1.0 ? (mscale * x) : x
         return MLXFast.RoPE(
-            scaled, dimensions: x.dim(-1), traditional: true,
+            scaled, dimensions: x.dim(-1), traditional: traditional,
             base: nil, scale: 1.0, offset: offset, freqs: freqs)
     }
 
@@ -788,7 +789,7 @@ class DeepSeekMLP: Module {
 // MARK: - MoE experts: shared `MoESwitchGLU` (see MoESwitchGLU.swift)
 //
 // The stacked `gatherQuantizedMM` expert dispatch
-// (`MoEQuantizedSwitchedLinear` + `MoESwitchGLU`, with the prefill
+// (`MoESwitchedLinear` + `MoESwitchGLU`, with the prefill
 // `(token, expert)` sort path in `MoESortPath.swift`) is shared across all
 // native MoE families. This family uses `MoEActivation.swiglu`.
 

@@ -29,76 +29,41 @@ enum MoEActivation {
     }
 }
 
-/// One stacked quantized switched-linear projection -- the
-/// `[numExperts, outputDims, inputDims_packed]` quantized weight plus
-/// per-expert scales and biases -- that dispatches across the chosen
-/// top-K experts in a single `gatherQuantizedMM` call instead of a Swift
-/// `for` loop over per-expert matmuls.
-///
-/// This is the shared form of the per-family copies that used to live in
-/// `Qwen3MoEModel` / `Gemma4Model` / `MixtralModel` / `Qwen2MoEModel` /
-/// `OLMoEModel` / `DeepSeekModel`. The scatter-dispatch path that landed
-/// in the first MoE PRs walked the experts in a Swift loop, which forced a
-/// per-layer host sync (the loop bounds came from a CPU read of per-expert
-/// token counts); decoding one token per step paid that sync once per
-/// layer and dominated the FFN math. `gather_qmm` keeps the whole dispatch
-/// on the GPU and matches `mlx_lm/models/switch_layers.QuantizedSwitchLinear`
-/// bit for bit.
-///
-/// Parameter layout matches mlx-community's packed MoE format directly, so
-/// the loader binds `...switch_mlp.{proj}.{weight,scales,biases}` (or
-/// `experts.switch_glu.{proj}.*` for Gemma 4) with no per-expert unpacking:
-///   - `weight: [E, O, I/(32/bits)]` int-packed
-///   - `scales: [E, O, I/groupSize]`
-///   - `biases: [E, O, I/groupSize]`
-class MoEQuantizedSwitchedLinear: Module {
+/// Stacked expert projections dispatch selected experts in a single gather matmul.
+class MoESwitchedLinear: Module {
+    typealias Packing = (groupSize: Int, bits: Int, mode: QuantizationMode)
+
     @ParameterInfo(key: "weight") var weight: MLXArray
-    @ParameterInfo(key: "scales") var scales: MLXArray
+    @ParameterInfo(key: "scales") var scales: MLXArray?
     // `biases` is nil for non-affine modes (nvfp4/mxfp4): MLX's `mx.quantize`
     // emits no biases for those, so the checkpoint has no `.biases` key and
     // `gather_qmm` takes `biases: nil`. Optional, like MLXNN's `Linear.bias`,
     // so the missing parameter is simply absent rather than a load mismatch.
     @ParameterInfo(key: "biases") var biases: MLXArray?
 
-    let inputDims: Int
-    let outputDims: Int
-    let numExperts: Int
-    let groupSize: Int
-    let bits: Int
-    let mode: QuantizationMode
+    let packing: Packing?
 
     init(
-        inputDims: Int, outputDims: Int, numExperts: Int,
-        groupSize: Int, bits: Int, mode: QuantizationMode = .affine
+        inputDims: Int, outputDims: Int, numExperts: Int, packing: Packing?
     ) {
-        self.inputDims = inputDims
-        self.outputDims = outputDims
-        self.numExperts = numExperts
-        self.groupSize = groupSize
-        self.bits = bits
-        self.mode = mode
-
-        // Pre-allocate the parameter tensors with the SAME shape/dtype the
-        // checkpoint ships so the loader's `model.update(parameters:)` binds
-        // them by shape match. The fill values are placeholders overwritten at
-        // load time. nvfp4 packs scales as uint8 (e4m3 group scales) with no
-        // biases; affine ships bfloat16 scales + biases.
-        let packedIn = inputDims * bits / 32
-        let groupsIn = inputDims / groupSize
+        self.packing = packing
+        guard let packing else {
+            _weight = ParameterInfo(
+                wrappedValue: MLXArray.zeros([numExperts, outputDims, inputDims]), key: "weight")
+            _scales = ParameterInfo(wrappedValue: nil, key: "scales")
+            _biases = ParameterInfo(wrappedValue: nil, key: "biases")
+            return
+        }
+        let packedIn = inputDims * packing.bits / 32
+        let shape = [numExperts, outputDims, inputDims / packing.groupSize]
+        let affine = packing.mode == .affine
         _weight = ParameterInfo(
             wrappedValue: MLXArray.zeros([numExperts, outputDims, packedIn], dtype: .uint32),
             key: "weight")
-        let scalesDtype: DType = (mode == .affine) ? .bfloat16 : .uint8
         _scales = ParameterInfo(
-            wrappedValue: MLXArray.zeros([numExperts, outputDims, groupsIn], dtype: scalesDtype),
-            key: "scales")
-        if mode == .affine {
-            _biases = ParameterInfo(
-                wrappedValue: MLXArray.zeros([numExperts, outputDims, groupsIn], dtype: .bfloat16),
-                key: "biases")
-        } else {
-            _biases = ParameterInfo(wrappedValue: nil, key: "biases")
-        }
+            wrappedValue: MLXArray.zeros(shape, dtype: affine ? .bfloat16 : .uint8), key: "scales")
+        _biases = ParameterInfo(
+            wrappedValue: affine ? MLXArray.zeros(shape, dtype: .bfloat16) : nil, key: "biases")
     }
 
     /// Per-token expert dispatch. `x` is shaped so the last two dims feed
@@ -111,17 +76,21 @@ class MoEQuantizedSwitchedLinear: Module {
     func callAsFunction(
         _ x: MLXArray, indices: MLXArray, sortedIndices: Bool = false
     ) -> MLXArray {
+        guard let packing, let scales else {
+            return gatherMM(x, weight.transposed(0, 2, 1), rhsIndices: indices,
+                            sortedIndices: sortedIndices)
+        }
         return gatherQuantizedMM(
             x, weight,
             scales: scales, biases: biases,
             rhsIndices: indices,
             transpose: true,
-            groupSize: groupSize, bits: bits, mode: mode,
+            groupSize: packing.groupSize, bits: packing.bits, mode: packing.mode,
             sortedIndices: sortedIndices)
     }
 }
 
-/// Experts as three stacked quantized switched linears (`gate_proj`,
+/// Experts as three stacked switched linears (`gate_proj`,
 /// `up_proj`, `down_proj`) plus a gated-GLU activation. Mirrors mlx-lm's
 /// `switch_layers.SwitchGLU`, parameterized by `MoEActivation` so the one
 /// module serves both the SwiGLU families (Qwen3/Qwen2-MoE/Mixtral/OLMoE/
@@ -148,34 +117,42 @@ class MoEQuantizedSwitchedLinear: Module {
 /// See `MoESortPath.swift` for the sort helpers and the mlx-swift vs Python
 /// shape-contract notes.
 class MoESwitchGLU: Module {
-    @ModuleInfo(key: "gate_proj") var gateProj: MoEQuantizedSwitchedLinear
-    @ModuleInfo(key: "up_proj") var upProj: MoEQuantizedSwitchedLinear
-    @ModuleInfo(key: "down_proj") var downProj: MoEQuantizedSwitchedLinear
+    @ModuleInfo(key: "gate_proj") var gateProj: MoESwitchedLinear
+    @ModuleInfo(key: "up_proj") var upProj: MoESwitchedLinear
+    @ModuleInfo(key: "down_proj") var downProj: MoESwitchedLinear
 
     /// The gated-GLU activation. Stored as a plain value (not a parameter
     /// or submodule) so MLXNN's Mirror walk ignores it.
     let activation: MoEActivation
 
-    init(
+    convenience init(
         inputDims: Int, hiddenDims: Int, numExperts: Int,
         groupSize: Int, bits: Int, activation: MoEActivation,
         mode: QuantizationMode = .affine
     ) {
+        self.init(inputDims: inputDims, hiddenDims: hiddenDims, numExperts: numExperts,
+                  activation: activation, packing: { _ in (groupSize, bits, mode) })
+    }
+
+    init(
+        inputDims: Int, hiddenDims: Int, numExperts: Int, activation: MoEActivation,
+        packing: (String) -> MoESwitchedLinear.Packing?
+    ) {
         self.activation = activation
         _gateProj = ModuleInfo(
-            wrappedValue: MoEQuantizedSwitchedLinear(
+            wrappedValue: MoESwitchedLinear(
                 inputDims: inputDims, outputDims: hiddenDims,
-                numExperts: numExperts, groupSize: groupSize, bits: bits, mode: mode),
+                numExperts: numExperts, packing: packing("gate_proj")),
             key: "gate_proj")
         _upProj = ModuleInfo(
-            wrappedValue: MoEQuantizedSwitchedLinear(
+            wrappedValue: MoESwitchedLinear(
                 inputDims: inputDims, outputDims: hiddenDims,
-                numExperts: numExperts, groupSize: groupSize, bits: bits, mode: mode),
+                numExperts: numExperts, packing: packing("up_proj")),
             key: "up_proj")
         _downProj = ModuleInfo(
-            wrappedValue: MoEQuantizedSwitchedLinear(
+            wrappedValue: MoESwitchedLinear(
                 inputDims: hiddenDims, outputDims: inputDims,
-                numExperts: numExperts, groupSize: groupSize, bits: bits, mode: mode),
+                numExperts: numExperts, packing: packing("down_proj")),
             key: "down_proj")
     }
 

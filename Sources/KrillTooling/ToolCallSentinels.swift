@@ -31,7 +31,7 @@ public enum ToolCallSentinels {
     /// family has no unambiguous marker.
     public static func sentinels(for format: ToolCalling.ToolFormat) -> [String] {
         switch format {
-        case .hermes, .qwen:
+        case .hermes, .qwen, .mellum:
             // `<tool_call>{"name": …}</tool_call>` - the generic convention.
             return ["<tool_call>"]
         case .gemma4:
