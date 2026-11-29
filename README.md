@@ -70,7 +70,7 @@ available).
 <summary>Build from source</summary>
 
 ```bash
-# Requires macOS 14+ (Apple Silicon, M1+), Swift 6.2+, and the Metal Toolchain
+# Requires macOS 14+ (Apple Silicon, M1+), Swift 6.3+ (Xcode 26.4+), and the Metal Toolchain
 #   xcodebuild -downloadComponent MetalToolchain
 git clone https://github.com/srvsngh99/Krill.git && cd Krill
 make release && make install      # → /usr/local/bin/krill
