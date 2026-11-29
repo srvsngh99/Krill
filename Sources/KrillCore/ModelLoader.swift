@@ -886,6 +886,41 @@ func loadQwen35(configData: Data, directory: URL) throws -> LoadedModel {
     )
 }
 
+func loadQwen35MoE(configData: Data, directory: URL) throws -> LoadedModel {
+    let config = try JSONDecoder().decode(Qwen35MoEConfig.self, from: configData)
+    let weights = try qwen35MoETextWeights(loadWeightArrays(from: directory), config: config)
+    func packing(for path: String) -> (groupSize: Int, bits: Int, mode: QuantizationMode)? {
+        guard let q = config.quantization, weights[path + ".scales"] != nil else { return nil }
+        let lookup = q.moduleOverrides[path] == nil ? "language_model." + path : path
+        let effective = q.effective(for: lookup)
+        return (effective.groupSize, effective.bits, mlxQuantizationMode(effective.mode))
+    }
+    let model = Qwen35ForCausalLM(config.text) { layer in
+        Qwen35SparseMLP(config) { projection, input, output in
+            if let (group, bits, mode) = packing(for: "model.layers.\(layer).mlp.switch_mlp." + projection) {
+                return MoEQuantizedSwitchedLinear(inputDims: input, outputDims: output,
+                                                 numExperts: config.numExperts, groupSize: group,
+                                                 bits: bits, mode: mode)
+            }
+            return MoESwitchedLinear(weight: MLXArray.zeros([config.numExperts, output, input]))
+        }
+    }
+    if config.quantization != nil {
+        quantize(model: model) { path, _ in packing(for: path) }
+    }
+    try model.update(parameters: ModuleParameters.unflattened(weights.map { ($0.key, $0.value) }),
+                     verify: [.allModelKeysSet, .shapeMismatch, .noUnusedKeys])
+    return LoadedModel(
+        module: model, numLayers: config.numHiddenLayers, family: "qwen3_5_moe",
+        forward: { tokens, caches in model(tokens, caches: caches) },
+        prefillForward: { tokens, caches in
+            let hidden = model.model(tokens, caches: caches)
+            return model.project(hidden[0..., (hidden.dim(1) - 1)..., 0...])
+        },
+        multimodalForward: nil, vocabSize: config.vocabSize,
+        cacheSpec: (0 ..< config.numHiddenLayers).map { config.text.isLinearLayer($0) ? .ssm : .standard })
+}
+
 /// Prism ML's `prism_hadamard_qwen35` checkpoints (Ternary-Bonsai-2-27B): the
 /// SAME Qwen3.5 hybrid decoder `loadQwen35` builds (`Qwen35ForCausalLM`
 /// reused, not forked), but 402 of its weight matrices carry a blockwise

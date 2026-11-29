@@ -204,6 +204,9 @@ private let aliases: [String: ResolvedModel] = [
     "ornith-9b": ResolvedModel(
         repo: "srv-sngh/Ornith-1.0-9B-MLX-4bit",
         name: "ornith-9b", family: .qwen35, params: "9B", quant: "4bit", context: 262144),
+    "ornith-1.5-35b": ResolvedModel(
+        repo: "ornith-ai/Ornith-1.5-35B-A3B-MLX-4bit",
+        name: "ornith-1.5-35b", family: .qwen35MoE, params: "35B-A3B", quant: "4bit", context: 262144),
     // nvfp4 mixed-precision build (g16 base + down_proj/o_proj @8-bit, vision
     // preserved); same complete-VLM weights, smaller/faster than the int4.
     "ornith-9b-nvfp4": ResolvedModel(

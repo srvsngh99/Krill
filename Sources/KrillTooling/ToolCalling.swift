@@ -48,6 +48,7 @@ public enum ToolCalling {
         case gemma4
         case llama
         case qwen
+        case qwenXML
         case lfm3
         case glm4MoeLite
         case mistral
@@ -87,6 +88,7 @@ public enum ToolCalling {
             case .gemma4: return .gemma4
             case .llama: return .llama
             case .qwen: return .qwen
+            case .qwenXML: return .qwenXML
             case .lfm3: return .lfm3
             case .glm4MoeLite: return .glm4MoeLite
             case .mistral: return .mistral
@@ -102,6 +104,7 @@ public enum ToolCalling {
             case "gemma4": return .gemma4
             case "llama": return .llama
             case "qwen": return .qwen
+            case "qwenxml": return .qwenXML
             case "lfm3": return .lfm3
             case "glm4_moe_lite": return .glm4MoeLite
             case "mistral": return .mistral
@@ -123,6 +126,8 @@ public enum ToolCalling {
             }
             return forFamily(family)
         }
+
+        public var usesToolRole: Bool { [.lfm3, .qwenXML, .glm4MoeLite].contains(self) }
     }
 
     // Gemma 4 native tool special-token ids (added_tokens in the
@@ -173,6 +178,8 @@ public enum ToolCalling {
             injected = injectLlama(into: messages, tools: tools)
         case .qwen:
             injected = injectQwen(into: messages, tools: tools)
+        case .qwenXML:
+            return injectQwen(into: xmlToolHistory(messages), tools: tools, xml: true)
         case .lfm3:
             return injectLFM3(into: messages, tools: tools, addDirective: !hadSystem)
         case .glm4MoeLite:
@@ -548,7 +555,8 @@ public enum ToolCalling {
     /// format aligns the call decision with Ollama.
     private static func injectQwen(
         into messages: [[String: String]],
-        tools: [ServerToolSpec]
+        tools: [ServerToolSpec],
+        xml: Bool = false
     ) -> [[String: String]] {
         // Each tool is the OpenAI `{"type":"function","function":{…}}` spec, one
         // per line inside <tools>, exactly as `tool | tojson` renders it.
@@ -561,10 +569,25 @@ public enum ToolCalling {
                 "function": ["name": t.name, "description": t.description,
                              "parameters": params],
             ]
-            if let d = try? JSONSerialization.data(withJSONObject: fn),
-               let s = String(data: d, encoding: .utf8) {
+            let schema = xml ? toolJSON(fn) : (try? JSONSerialization.data(withJSONObject: fn))
+                .map { String(decoding: $0, as: UTF8.self) }
+            if let s = schema {
                 schemas.append(s)
             }
+        }
+        if xml {
+            var out = messages
+            let hasSystem = out.first?["role"] == "system"
+            let system = (out.first?["content"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            var prompt = "# Tools\n\nYou have access to the following functions:\n\n<tools>\n"
+                + schemas.joined(separator: "\n") + "\n</tools>\n\n" + qwenXMLToolInstructions
+            if hasSystem {
+                if !system.isEmpty { prompt += "\n\n" + system }
+                out[0]["content"] = prompt
+            } else {
+                out.insert(["role": "system", "content": prompt], at: 0)
+            }
+            return out
         }
         // The official template's tool block. The closing `<|im_end|>` is added
         // by the chat-template turn wrapper, so it is intentionally omitted here.
@@ -591,6 +614,31 @@ public enum ToolCalling {
         }
         return out
     }
+
+    private static let qwenXMLToolInstructions = """
+        If you choose to call a function ONLY reply in the following format with NO suffix:
+
+        <tool_call>
+        <function=example_function_name>
+        <parameter=example_parameter_1>
+        value_1
+        </parameter>
+        <parameter=example_parameter_2>
+        This is the value for the second parameter
+        that can span
+        multiple lines
+        </parameter>
+        </function>
+        </tool_call>
+
+        <IMPORTANT>
+        Reminder:
+        - Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags
+        - Required parameters MUST be specified
+        - You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after
+        - If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls
+        </IMPORTANT>
+        """
 
     /// Mistral native path. Mistral 7B Instruct v0.3 / Nemo / Small were
     /// fine-tuned on `[AVAILABLE_TOOLS][ … ][/AVAILABLE_TOOLS]` (the tool
@@ -855,8 +903,8 @@ public enum ToolCalling {
         case .gemma4: result = extractGemma4(from: text)
         case .llama: result = extractLlama(from: text)
         case .qwen: result = extractQwen(from: text)
-        case .lfm3:
-            result = extractXML(from: text, tools: tools, callPattern: lfm3Call, parameterPattern: lfm3Parameter)
+        case .lfm3, .qwenXML:
+            result = extractXML(from: text, tools: tools, callPattern: xmlToolCall, parameterPattern: xmlToolParameter)
         case .glm4MoeLite:
             result = extractXML(from: text, tools: tools, callPattern: glm4MoeLiteCall, parameterPattern: glm4MoeLiteParameter)
         case .mistral: result = extractMistral(from: text)
@@ -867,8 +915,7 @@ public enum ToolCalling {
         // offered tool names, try the pythonic form (Gemma's official
         // function-calling, and what some agentic fine-tunes emit). Gated on the
         // names so a stray `func(...)` in prose is never a false call.
-        if result.calls.isEmpty, !knownToolNames.isEmpty,
-           format != .pythonic, format != .lfm3, format != .glm4MoeLite {
+        if result.calls.isEmpty, !knownToolNames.isEmpty, format != .pythonic, !format.usesToolRole {
             let py = extractPythonic(from: text, known: knownToolNames)
             if !py.calls.isEmpty { result = py }
         }
@@ -894,9 +941,9 @@ public enum ToolCalling {
         return extractToolCalls(from: text, format: format, knownToolNames: knownToolNames, tools: tools)
     }
 
-    private static let lfm3Call = try! NSRegularExpression(
+    private static let xmlToolCall = try! NSRegularExpression(
         pattern: #"(?s)<tool_call>\s*<function=([^>\r\n]+)>(.*?)</function>\s*</tool_call>"#)
-    private static let lfm3Parameter = try! NSRegularExpression(
+    private static let xmlToolParameter = try! NSRegularExpression(
         pattern: #"(?s)\s*<parameter=([^>\r\n]+)>\r?\n?(.*?)\r?\n?</parameter>(?=\s*(?:<parameter=|\z))"#)
     private static let glm4MoeLiteCall = try! NSRegularExpression(
         pattern: #"(?s)<tool_call>\s*([^\s<>{}]+)\s*((?:<arg_key>.*?)?)</tool_call>"#)
@@ -945,18 +992,22 @@ public enum ToolCalling {
             return toolJSON(["name": tool.name, "description": tool.description, "parameters": params])
         }
         let block = "<tools>\n" + schemas.joined(separator: "\n") + "\n</tools>"
-        var out = rewriteXMLHistory(messages) { name, args in
+        var out = xmlToolHistory(messages)
+        if out.first?["role"] != "system" { out.insert(["role": "system"], at: 0) }
+        let system = addDirective ? agenticToolDirective : out[0]["content"] ?? ""
+        let trimmed = system.trimmingCharacters(in: .whitespacesAndNewlines)
+        out[0]["content"] = trimmed.isEmpty ? block : trimmed + "\n\n" + block
+        return out
+    }
+
+    private static func xmlToolHistory(_ messages: [[String: String]]) -> [[String: String]] {
+        rewriteXMLHistory(messages) { name, args in
             let parameters = args.keys.sorted().compactMap { key -> String? in
                 guard let arg = args[key], let value = (arg as? String) ?? toolJSON(arg) else { return nil }
                 return "<parameter=\(key)>\n\(value)\n</parameter>\n"
             }.joined()
             return "<tool_call>\n<function=\(name)>\n" + parameters + "</function>\n</tool_call>"
         }
-        if out.first?["role"] != "system" { out.insert(["role": "system"], at: 0) }
-        let system = addDirective ? agenticToolDirective : out[0]["content"] ?? ""
-        let trimmed = system.trimmingCharacters(in: .whitespacesAndNewlines)
-        out[0]["content"] = trimmed.isEmpty ? block : trimmed + "\n\n" + block
-        return out
     }
 
     private static func rewriteXMLHistory(

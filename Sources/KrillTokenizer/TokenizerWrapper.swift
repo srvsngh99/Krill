@@ -1051,6 +1051,36 @@ public final class KrillTokenizer: @unchecked Sendable {
         return prompt + "<|assistant|>" + (enableThinking ? "<think>" : "</think>")
     }
 
+    public static func qwen35MoEPrompt(messages: [[String: String]], enableThinking: Bool) -> String {
+        let whitespace = CharacterSet.whitespacesAndNewlines
+        var prompt = ""
+        var inToolTurn = false
+        for message in messages {
+            let role = message["role"] ?? "user"
+            var content = (message["content"] ?? "").trimmingCharacters(in: whitespace)
+            if role == "tool" {
+                if !inToolTurn { prompt += "<|im_start|>user" }
+                prompt += "\n<tool_response>\n\(content)\n</tool_response>"
+                inToolTurn = true
+                continue
+            }
+            if inToolTurn { prompt += "<|im_end|>\n" }
+            inToolTurn = false
+            if role == "assistant" {
+                var reasoning = message["reasoning_content"] ?? ""
+                if message["reasoning_content"] == nil, content.contains("</think>") {
+                    let parts = content.components(separatedBy: "</think>")
+                    reasoning = parts[0].components(separatedBy: "<think>").last ?? ""
+                    content = parts.last?.trimmingCharacters(in: CharacterSet(charactersIn: "\n")) ?? ""
+                }
+                content = "<think>\n\(reasoning.trimmingCharacters(in: whitespace))\n</think>\n\n" + content
+            }
+            prompt += "<|im_start|>\(role)\n\(content)<|im_end|>\n"
+        }
+        if inToolTurn { prompt += "<|im_end|>\n" }
+        return prompt + "<|im_start|>assistant\n" + (enableThinking ? "<think>\n" : "<think>\n\n</think>\n\n")
+    }
+
     public static func lfm3Prompt(messages: [[String: String]], enableThinking: Bool = true) -> String {
         let lastUser = messages.lastIndex { $0["role"] == "user" } ?? -1
         var prompt = "<|startoftext|>"

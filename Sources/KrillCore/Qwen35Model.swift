@@ -18,7 +18,7 @@ import KrillCache
 
 // MARK: - Config
 
-public struct Qwen35Config: Codable {
+public struct Qwen35Config: Codable, Sendable {
     public var hiddenSize: Int
     public var intermediateSize: Int
     public var numHiddenLayers: Int
@@ -28,6 +28,8 @@ public struct Qwen35Config: Codable {
     public var rmsNormEps: Float
     public var vocabSize: Int
     public var tieWordEmbeddings: Bool
+    var attentionBias: Bool
+    var usesMoEDeltaMath = false
     public var fullAttentionInterval: Int
 
     // Linear-attention (GatedDeltaNet) dims
@@ -70,6 +72,7 @@ public struct Qwen35Config: Codable {
         case rmsNormEps = "rms_norm_eps"
         case vocabSize = "vocab_size"
         case tieWordEmbeddings = "tie_word_embeddings"
+        case attentionBias = "attention_bias"
         case fullAttentionInterval = "full_attention_interval"
         case linearNumValueHeads = "linear_num_value_heads"
         case linearNumKeyHeads = "linear_num_key_heads"
@@ -88,17 +91,31 @@ public struct Qwen35Config: Codable {
     }
 
     public init(from decoder: Decoder) throws {
+        try self.init(from: decoder, moe: false)
+    }
+
+    init(from decoder: Decoder, moe: Bool) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        usesMoEDeltaMath = moe
         hiddenSize = try c.decode(Int.self, forKey: .hiddenSize)
-        intermediateSize = try c.decode(Int.self, forKey: .intermediateSize)
+        intermediateSize = if moe {
+            try c.decodeIfPresent(Int.self, forKey: .intermediateSize) ?? 14336
+        } else {
+            try c.decode(Int.self, forKey: .intermediateSize)
+        }
         numHiddenLayers = try c.decode(Int.self, forKey: .numHiddenLayers)
         numAttentionHeads = try c.decode(Int.self, forKey: .numAttentionHeads)
+        guard numAttentionHeads > 0 else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .numAttentionHeads, in: c, debugDescription: "Expected positive attention head count")
+        }
         numKeyValueHeads = try c.decode(Int.self, forKey: .numKeyValueHeads)
         headDim = try c.decodeIfPresent(Int.self, forKey: .headDim)
             ?? (try c.decode(Int.self, forKey: .hiddenSize) / c.decode(Int.self, forKey: .numAttentionHeads))
         rmsNormEps = try c.decodeIfPresent(Float.self, forKey: .rmsNormEps) ?? 1e-6
         vocabSize = try c.decode(Int.self, forKey: .vocabSize)
         tieWordEmbeddings = try c.decodeIfPresent(Bool.self, forKey: .tieWordEmbeddings) ?? false
+        attentionBias = moe ? try c.decodeIfPresent(Bool.self, forKey: .attentionBias) ?? false : false
         fullAttentionInterval = try c.decodeIfPresent(Int.self, forKey: .fullAttentionInterval) ?? 4
         linearNumValueHeads = try c.decode(Int.self, forKey: .linearNumValueHeads)
         linearNumKeyHeads = try c.decode(Int.self, forKey: .linearNumKeyHeads)
@@ -107,9 +124,10 @@ public struct Qwen35Config: Codable {
         linearConvKernelDim = try c.decodeIfPresent(Int.self, forKey: .linearConvKernelDim) ?? 4
         let rp = try decoder.container(keyedBy: RopeKeys.self)
             .decodeIfPresent(RopeParameters.self, forKey: .ropeParameters)
-        ropeTheta = try c.decodeIfPresent(Float.self, forKey: .ropeTheta) ?? rp?.ropeTheta ?? 10_000_000
-        partialRotaryFactor = try c.decodeIfPresent(Float.self, forKey: .partialRotaryFactor)
-            ?? rp?.partialRotaryFactor ?? 0.25
+        let theta = try c.decodeIfPresent(Float.self, forKey: .ropeTheta)
+        let partial = try c.decodeIfPresent(Float.self, forKey: .partialRotaryFactor)
+        ropeTheta = moe ? rp?.ropeTheta ?? theta ?? 100_000 : theta ?? rp?.ropeTheta ?? 10_000_000
+        partialRotaryFactor = (moe ? rp?.partialRotaryFactor ?? partial : partial ?? rp?.partialRotaryFactor) ?? 0.25
         mropeSection = rp?.mropeSection ?? [11, 11, 10]
     }
 
@@ -243,6 +261,7 @@ final class Qwen35GatedDeltaNet: Module {
     let convKernel: Int
     let convDim: Int
     let eps: Float
+    let usesMoEDeltaMath: Bool
 
     // `inProjQkv`/`inProjZ`/`outProj` are `UnaryLayer` (not `Linear`) so a
     // Prism-Hadamard checkpoint (`loadPrismHadamardQwen35`) can substitute a
@@ -273,6 +292,7 @@ final class Qwen35GatedDeltaNet: Module {
         convKernel = c.linearConvKernelDim
         convDim = keyDim * 2 + valueDim
         eps = c.rmsNormEps
+        usesMoEDeltaMath = c.usesMoEDeltaMath
 
         _inProjQkv = ModuleInfo(wrappedValue: Linear(hiddenSize, keyDim * 2 + valueDim, bias: false) as UnaryLayer, key: "in_proj_qkv")
         _inProjZ = ModuleInfo(wrappedValue: Linear(hiddenSize, valueDim, bias: false) as UnaryLayer, key: "in_proj_z")
@@ -312,11 +332,13 @@ final class Qwen35GatedDeltaNet: Module {
 
         let invScale = Float(headKDim).squareRoot()  // == headKDim^0.5 ; inv = 1/that
         let inv = 1.0 / invScale
-        qh = (inv * inv) * rmsNormNoWeight(qh, eps: 1e-6)
-        kh = inv * rmsNormNoWeight(kh, eps: 1e-6)
+        let normEps: Float = usesMoEDeltaMath ? 1e-6 / Float(headKDim) : 1e-6
+        qh = (inv * inv) * rmsNormNoWeight(qh, eps: normEps)
+        kh = inv * rmsNormNoWeight(kh, eps: normEps)
 
         // g = exp(-exp(A_log_f32) * softplus(a + dt_bias)) ; beta = sigmoid(b)
-        let g = exp(-exp(aLog.asType(.float32)) * softplus(a.asType(.float32) + dtBias.asType(.float32)))
+        let gateInput = usesMoEDeltaMath ? a + dtBias : a.asType(.float32) + dtBias.asType(.float32)
+        let g = exp(-exp(aLog.asType(.float32)) * softplus(gateInput))
         let beta = sigmoid(b)
 
         let (y, newState) = gatedDeltaScan(q: qh, k: kh, v: vh, g: g, beta: beta, state: cache?.ssmState)
@@ -359,10 +381,10 @@ final class Qwen35Attention: Module {
         numKVHeads = c.numKeyValueHeads
         headDim = c.headDim
         scale = 1.0 / Float(c.headDim).squareRoot()
-        _qProj = ModuleInfo(wrappedValue: Linear(c.hiddenSize, numHeads * headDim * 2, bias: false) as UnaryLayer, key: "q_proj")
-        _kProj = ModuleInfo(wrappedValue: Linear(c.hiddenSize, numKVHeads * headDim, bias: false) as UnaryLayer, key: "k_proj")
-        _vProj = ModuleInfo(wrappedValue: Linear(c.hiddenSize, numKVHeads * headDim, bias: false) as UnaryLayer, key: "v_proj")
-        _oProj = ModuleInfo(wrappedValue: Linear(numHeads * headDim, c.hiddenSize, bias: false) as UnaryLayer, key: "o_proj")
+        _qProj = ModuleInfo(wrappedValue: Linear(c.hiddenSize, numHeads * headDim * 2, bias: c.attentionBias) as UnaryLayer, key: "q_proj")
+        _kProj = ModuleInfo(wrappedValue: Linear(c.hiddenSize, numKVHeads * headDim, bias: c.attentionBias) as UnaryLayer, key: "k_proj")
+        _vProj = ModuleInfo(wrappedValue: Linear(c.hiddenSize, numKVHeads * headDim, bias: c.attentionBias) as UnaryLayer, key: "v_proj")
+        _oProj = ModuleInfo(wrappedValue: Linear(numHeads * headDim, c.hiddenSize, bias: c.attentionBias) as UnaryLayer, key: "o_proj")
         _qNorm = ModuleInfo(wrappedValue: RMSNorm(dimensions: headDim, eps: c.rmsNormEps), key: "q_norm")
         _kNorm = ModuleInfo(wrappedValue: RMSNorm(dimensions: headDim, eps: c.rmsNormEps), key: "k_norm")
         // Partial rotary: rotate the first floor(headDim * partialRotaryFactor) dims.
@@ -422,7 +444,7 @@ final class Qwen35Attention: Module {
 
 // MARK: - MLP
 
-final class Qwen35MLP: Module {
+final class Qwen35MLP: Module, UnaryLayer {
     // `UnaryLayer`, not `Linear` - same injectable-seam reason as
     // `Qwen35GatedDeltaNet.inProjQkv` above.
     @ModuleInfo(key: "gate_proj") var gateProj: UnaryLayer
@@ -447,9 +469,9 @@ final class Qwen35DecoderLayer: Module {
     @ModuleInfo(key: "self_attn") var selfAttn: Qwen35Attention?
     @ModuleInfo(key: "input_layernorm") var inputLayernorm: RMSNorm
     @ModuleInfo(key: "post_attention_layernorm") var postAttentionLayernorm: RMSNorm
-    @ModuleInfo(key: "mlp") var mlp: Qwen35MLP
+    @ModuleInfo(key: "mlp") var mlp: UnaryLayer
 
-    init(_ c: Qwen35Config, layerIdx: Int) {
+    init(_ c: Qwen35Config, layerIdx: Int, mlp: UnaryLayer? = nil) {
         isLinear = c.isLinearLayer(layerIdx)
         if isLinear {
             _linearAttn = ModuleInfo(wrappedValue: Qwen35GatedDeltaNet(c), key: "linear_attn")
@@ -460,7 +482,7 @@ final class Qwen35DecoderLayer: Module {
         }
         _inputLayernorm = ModuleInfo(wrappedValue: RMSNorm(dimensions: c.hiddenSize, eps: c.rmsNormEps), key: "input_layernorm")
         _postAttentionLayernorm = ModuleInfo(wrappedValue: RMSNorm(dimensions: c.hiddenSize, eps: c.rmsNormEps), key: "post_attention_layernorm")
-        _mlp = ModuleInfo(wrappedValue: Qwen35MLP(c.hiddenSize, c.intermediateSize), key: "mlp")
+        _mlp = ModuleInfo(wrappedValue: mlp ?? Qwen35MLP(c.hiddenSize, c.intermediateSize), key: "mlp")
     }
 
     func callAsFunction(
@@ -506,9 +528,9 @@ final class Qwen35Model: Module {
     let layers: [Qwen35DecoderLayer]
     @ModuleInfo(key: "norm") var norm: RMSNorm
 
-    init(_ c: Qwen35Config) {
+    init(_ c: Qwen35Config, makeMLP: ((Int) -> UnaryLayer)? = nil) {
         _embedTokens = ModuleInfo(wrappedValue: Embedding(embeddingCount: c.vocabSize, dimensions: c.hiddenSize) as UnaryLayer, key: "embed_tokens")
-        layers = (0 ..< c.numHiddenLayers).map { Qwen35DecoderLayer(c, layerIdx: $0) }
+        layers = (0 ..< c.numHiddenLayers).map { Qwen35DecoderLayer(c, layerIdx: $0, mlp: makeMLP?($0)) }
         _norm = ModuleInfo(wrappedValue: RMSNorm(dimensions: c.hiddenSize, eps: c.rmsNormEps), key: "norm")
     }
 
@@ -556,9 +578,13 @@ public final class Qwen35ForCausalLM: Module {
     @ModuleInfo(key: "lm_head") var lmHead: UnaryLayer?
     public let config: Qwen35Config
 
-    public init(_ c: Qwen35Config) {
+    public convenience init(_ c: Qwen35Config) {
+        self.init(c, makeMLP: nil)
+    }
+
+    init(_ c: Qwen35Config, makeMLP: ((Int) -> UnaryLayer)?) {
         self.config = c
-        _model = ModuleInfo(wrappedValue: Qwen35Model(c), key: "model")
+        _model = ModuleInfo(wrappedValue: Qwen35Model(c, makeMLP: makeMLP), key: "model")
         if !c.tieWordEmbeddings {
             _lmHead = ModuleInfo(
                 wrappedValue: Linear(c.hiddenSize, c.vocabSize, bias: false) as UnaryLayer, key: "lm_head")

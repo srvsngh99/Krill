@@ -278,14 +278,15 @@ let architectureRules: [ArchitectureRule] = [
         },
         action: .load { try loadPrismHadamardQwen35(configData: $0, directory: $1) }),
 
-    // Qwen 3.5 (Ornith-9B) native Swift+MLX TEXT runtime: a Qwen3-Next-class
-    // HYBRID decoder - GatedDeltaNet linear-attention (SSM) layers interleaved
-    // with full softmax-attention every `full_attention_interval`. The vision
-    // tower is deferred (image inference stays on mlx_vlm), so this serves the
-    // text decoder only. MUST precede the generic `qwen` rule: that rule matches
-    // `arch.contains("qwen")`, so a qwen3_5 checkpoint would otherwise load as a
-    // dense Qwen and emit garbage. The `!moe` guard keeps a future
-    // `qwen3_5_moe` (which also contains "qwen3_5") out of this dense loader.
+    ArchitectureRule(
+        id: "qwen3_5_moe",
+        matches: { arch, mt in
+            arch.contains("qwen3_5moe") || arch.contains("qwen3_5_moe")
+                || mt == "qwen3_5_moe" || mt == "qwen3_5_moe_text"
+        },
+        action: .load { try loadQwen35MoE(configData: $0, directory: $1) }),
+
+    // The Qwen 3.5 hybrid decoder must precede the generic Qwen rule.
     ArchitectureRule(
         id: "qwen3_5",
         matches: { arch, mt in

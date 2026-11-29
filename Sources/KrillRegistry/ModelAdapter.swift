@@ -42,7 +42,7 @@ public struct ModelAdapter: Sendable, Equatable {
     /// Which server chat handler a request for this family needs.
     public var chatRouting: ChatRouting {
         switch family {
-        case .llama, .qwen, .qwen25vl, .qwen35, .prismHadamardQwen35, .llava, .llamaVision, .locateAnything, .mistral, .gemma, .gemma4,
+        case .llama, .qwen, .qwen25vl, .qwen35, .qwen35MoE, .prismHadamardQwen35, .llava, .llamaVision, .locateAnything, .mistral, .gemma, .gemma4,
              .gemma4Unified, .phi, .glm, .glm4, .deepseek, .unlimitedOcr, .bert, .reranker, .decision, .moe, .nanbeige,
              .museGlimmer, .lfm3, .glm4MoeLite:
             // Native Swift+MLX path. WS5 made Qwen 2.5-VL native, so
@@ -68,7 +68,7 @@ public struct ModelAdapter: Sendable, Equatable {
     /// kept so a future image-only family can opt back in.
     public var requiresImageInput: Bool {
         switch family {
-        case .llama, .qwen, .qwen25vl, .qwen35, .prismHadamardQwen35, .llava, .llamaVision, .locateAnything, .mistral, .gemma, .gemma4,
+        case .llama, .qwen, .qwen25vl, .qwen35, .qwen35MoE, .prismHadamardQwen35, .llava, .llamaVision, .locateAnything, .mistral, .gemma, .gemma4,
              .gemma4Unified, .phi, .glm, .glm4, .deepseek, .unlimitedOcr, .bert, .reranker, .decision, .moe, .nanbeige,
              .museGlimmer, .lfm3, .glm4MoeLite:
             return false
@@ -80,6 +80,8 @@ public struct ModelAdapter: Sendable, Equatable {
         switch family {
         case .glm4MoeLite:
             return .glm4MoeLite
+        case .qwen35MoE:
+            return .qwenXML
         case .gemma4, .gemma4Unified:
             return .gemma4
         case .lfm3:
@@ -155,6 +157,8 @@ public struct ModelAdapter: Sendable, Equatable {
         switch family {
         case .glm4MoeLite:
             return .glm4MoeLite
+        case .qwen35MoE:
+            return .qwen35MoE
         case .lfm3:
             return .lfm3
         case .gemma4, .gemma4Unified:
@@ -197,7 +201,7 @@ public struct ModelAdapter: Sendable, Equatable {
             // supported, but it is not yet end-to-end verified for this
             // family. Stay fp16-only until that gate lands (follow-up).
             return .fp16Only
-        case .llama, .qwen, .qwen25vl, .qwen35, .prismHadamardQwen35, .llava, .llamaVision, .locateAnything, .mistral, .gemma, .phi,
+        case .llama, .qwen, .qwen25vl, .qwen35, .qwen35MoE, .prismHadamardQwen35, .llava, .llamaVision, .locateAnything, .mistral, .gemma, .phi,
              .glm, .glm4, .glm4MoeLite, .deepseek, .unlimitedOcr, .bert, .reranker, .decision, .moe, .nanbeige, .museGlimmer, .lfm3:
             return .fp16Only
         }
@@ -219,6 +223,7 @@ public enum TokenizerPromptPolicy: String, Sendable, Equatable, CaseIterable {
     case directTokenIdsWithRenderFallback
     case lfm3
     case glm4MoeLite
+    case qwen35MoE
 }
 
 /// Whether a family supports the int8 quantized KV cache or runs fp16-only.
@@ -257,6 +262,7 @@ public enum ChatTemplatePolicy: String, Sendable, Equatable, CaseIterable {
     case llama
     /// Qwen 2.5 / Qwen 3 native tool template.
     case qwen
+    case qwenXML
     /// Mistral native `[AVAILABLE_TOOLS]` / `[TOOL_CALLS]` / `[TOOL_RESULTS]`
     /// tool template (Mistral 7B Instruct v0.3, Nemo, Small).
     case mistral

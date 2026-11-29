@@ -29,6 +29,20 @@ enum MoEActivation {
     }
 }
 
+class MoESwitchedLinear: Module {
+    @ParameterInfo(key: "weight") var weight: MLXArray
+
+    init(weight: MLXArray) {
+        _weight = ParameterInfo(wrappedValue: weight, key: "weight")
+    }
+
+    func callAsFunction(
+        _ x: MLXArray, indices: MLXArray, sortedIndices: Bool = false
+    ) -> MLXArray {
+        gatherMM(x, weight.transposed(0, 2, 1), rhsIndices: indices, sortedIndices: sortedIndices)
+    }
+}
+
 /// One stacked quantized switched-linear projection -- the
 /// `[numExperts, outputDims, inputDims_packed]` quantized weight plus
 /// per-expert scales and biases -- that dispatches across the chosen
@@ -51,8 +65,7 @@ enum MoEActivation {
 ///   - `weight: [E, O, I/(32/bits)]` int-packed
 ///   - `scales: [E, O, I/groupSize]`
 ///   - `biases: [E, O, I/groupSize]`
-class MoEQuantizedSwitchedLinear: Module {
-    @ParameterInfo(key: "weight") var weight: MLXArray
+class MoEQuantizedSwitchedLinear: MoESwitchedLinear {
     @ParameterInfo(key: "scales") var scales: MLXArray
     // `biases` is nil for non-affine modes (nvfp4/mxfp4): MLX's `mx.quantize`
     // emits no biases for those, so the checkpoint has no `.biases` key and
@@ -85,9 +98,6 @@ class MoEQuantizedSwitchedLinear: Module {
         // biases; affine ships bfloat16 scales + biases.
         let packedIn = inputDims * bits / 32
         let groupsIn = inputDims / groupSize
-        _weight = ParameterInfo(
-            wrappedValue: MLXArray.zeros([numExperts, outputDims, packedIn], dtype: .uint32),
-            key: "weight")
         let scalesDtype: DType = (mode == .affine) ? .bfloat16 : .uint8
         _scales = ParameterInfo(
             wrappedValue: MLXArray.zeros([numExperts, outputDims, groupsIn], dtype: scalesDtype),
@@ -99,6 +109,7 @@ class MoEQuantizedSwitchedLinear: Module {
         } else {
             _biases = ParameterInfo(wrappedValue: nil, key: "biases")
         }
+        super.init(weight: MLXArray.zeros([numExperts, outputDims, packedIn], dtype: .uint32))
     }
 
     /// Per-token expert dispatch. `x` is shaped so the last two dims feed
@@ -108,7 +119,7 @@ class MoEQuantizedSwitchedLinear: Module {
     /// - Parameter sortedIndices: When true the caller has pre-sorted
     ///   `indices` by expert id so MLX's gather kernel can use the faster
     ///   sorted-indices path (the prefill sort path).
-    func callAsFunction(
+    override func callAsFunction(
         _ x: MLXArray, indices: MLXArray, sortedIndices: Bool = false
     ) -> MLXArray {
         return gatherQuantizedMM(
@@ -148,35 +159,33 @@ class MoEQuantizedSwitchedLinear: Module {
 /// See `MoESortPath.swift` for the sort helpers and the mlx-swift vs Python
 /// shape-contract notes.
 class MoESwitchGLU: Module {
-    @ModuleInfo(key: "gate_proj") var gateProj: MoEQuantizedSwitchedLinear
-    @ModuleInfo(key: "up_proj") var upProj: MoEQuantizedSwitchedLinear
-    @ModuleInfo(key: "down_proj") var downProj: MoEQuantizedSwitchedLinear
+    @ModuleInfo(key: "gate_proj") var gateProj: MoESwitchedLinear
+    @ModuleInfo(key: "up_proj") var upProj: MoESwitchedLinear
+    @ModuleInfo(key: "down_proj") var downProj: MoESwitchedLinear
 
     /// The gated-GLU activation. Stored as a plain value (not a parameter
     /// or submodule) so MLXNN's Mirror walk ignores it.
     let activation: MoEActivation
 
-    init(
+    convenience init(
         inputDims: Int, hiddenDims: Int, numExperts: Int,
         groupSize: Int, bits: Int, activation: MoEActivation,
         mode: QuantizationMode = .affine
     ) {
+        self.init(inputDims: inputDims, hiddenDims: hiddenDims, activation: activation) { _, input, output in
+            MoEQuantizedSwitchedLinear(inputDims: input, outputDims: output, numExperts: numExperts,
+                                      groupSize: groupSize, bits: bits, mode: mode)
+        }
+    }
+
+    init(
+        inputDims: Int, hiddenDims: Int, activation: MoEActivation,
+        makeProjection: (String, Int, Int) -> MoESwitchedLinear
+    ) {
         self.activation = activation
-        _gateProj = ModuleInfo(
-            wrappedValue: MoEQuantizedSwitchedLinear(
-                inputDims: inputDims, outputDims: hiddenDims,
-                numExperts: numExperts, groupSize: groupSize, bits: bits, mode: mode),
-            key: "gate_proj")
-        _upProj = ModuleInfo(
-            wrappedValue: MoEQuantizedSwitchedLinear(
-                inputDims: inputDims, outputDims: hiddenDims,
-                numExperts: numExperts, groupSize: groupSize, bits: bits, mode: mode),
-            key: "up_proj")
-        _downProj = ModuleInfo(
-            wrappedValue: MoEQuantizedSwitchedLinear(
-                inputDims: hiddenDims, outputDims: inputDims,
-                numExperts: numExperts, groupSize: groupSize, bits: bits, mode: mode),
-            key: "down_proj")
+        _gateProj = ModuleInfo(wrappedValue: makeProjection("gate_proj", inputDims, hiddenDims), key: "gate_proj")
+        _upProj = ModuleInfo(wrappedValue: makeProjection("up_proj", inputDims, hiddenDims), key: "up_proj")
+        _downProj = ModuleInfo(wrappedValue: makeProjection("down_proj", hiddenDims, inputDims), key: "down_proj")
     }
 
     /// - Parameters:
