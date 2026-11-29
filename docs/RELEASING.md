@@ -17,6 +17,7 @@ section, then delete the rows.
 
 | Merged | PR | What | Why it matters at release time |
 |---|---|---|---|
+| 2026-11-29 | #386 | Native Mellum2.1 family (`mellum`); `MoESwitchedLinear` also handles unquantized experts | No alias yet (no published 4-bit build). On the release build: load the 6-bit checkpoint, one greedy reply, and one `krill code` tool call (steps in `docs/MELLUM.md`). Rerun the MoE families' smoke since the shared switched-linear changed. |
 | 2026-11-29 | #385 | Native GLM-4.7-Flash family (`glm-4.7-flash`, `glm4_moe_lite`) | Not run on the real checkpoint before merge. On the release build: `krill run glm-4.7-flash` greedy parity against mlx-lm and one `krill code` tool call (steps in `docs/GLM47_FLASH.md`). |
 | 2026-11-27 | #383 | `krill tune` and `POST /v1/tune` for reader decision models | Run `scripts/tune_parity.py` on the release build against the reference tuner. |
 | 2026-11-29 | #384 | Native LFM3 family (`lfm3-1.7b`) | Smoke the release build: `krill run lfm3-1.7b` with reasoning on, and one `krill code` tool call. The alias must resolve to the published `LiquidAI/LFM3-1.7B-MLX-4bit`. |

@@ -20,6 +20,9 @@ reverse chronological order. Versioning follows
 - Run GLM-4.7-Flash natively with `glm-4.7-flash` (about 16 GB at 4-bit),
   including its thinking template and XML tool calls in `krill code` and the
   server.
+- Run JetBrains Mellum2.1 Thinking natively from a local MLX checkpoint (for
+  example the 6-bit `mlx-community/Mellum2.1-12B-A2.5B-Thinking-6bit`), with its
+  thinking template and JSON tool calls in `krill code` and the server.
 
 ## [0.29.0] - 2026-11-26
 
