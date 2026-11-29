@@ -198,6 +198,11 @@ let architectureRules: [ArchitectureRule] = [
         matches: { arch, mt in arch.contains("qwen3moe") || mt == "qwen3_moe" },
         action: .load { try loadQwen3MoE(configData: $0, directory: $1) }),
 
+    ArchitectureRule(
+        id: "mellum",
+        matches: { arch, mt in arch.contains("mellum") || mt == "mellum" },
+        action: .load { try loadMellum(configData: $0, directory: $1) }),
+
     // Mixtral: native Swift+MLX sparse-MoE runtime. Mistral attention + a
     // `block_sparse_moe` router and `gatherQuantizedMM` SwitchGLU expert
     // dispatch, mirroring the Qwen 3 MoE path (PR #85/#87). Replaces the

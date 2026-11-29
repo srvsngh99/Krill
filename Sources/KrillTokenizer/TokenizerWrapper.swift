@@ -1081,6 +1081,57 @@ public final class KrillTokenizer: @unchecked Sendable {
         return prompt + "<|im_start|>assistant\n" + (enableThinking ? "<think>\n" : "<think>\n\n</think>\n\n")
     }
 
+    public static func mellumPrompt(messages: [[String: String]], enableThinking: Bool = true) -> String {
+        let responseOpen = "<tool_response>"
+        let responseClose = "</tool_response>"
+        let turns = messages.map { message in
+            let role = message["role"] ?? "user"
+            let content = message["content"] ?? ""
+            if role == "user", content.hasPrefix(responseOpen), content.hasSuffix(responseClose) {
+                var result = content.dropFirst(responseOpen.count).dropLast(responseClose.count)
+                if result.hasPrefix("name="), let space = result.firstIndex(of: " ") {
+                    result = result[result.index(after: space)...]
+                }
+                return (role: "tool", content: String(result), reasoning: message["reasoning_content"])
+            }
+            return (role: role, content: content, reasoning: message["reasoning_content"])
+        }
+        let lastQuery = turns.lastIndex { $0.role == "user" } ?? turns.count - 1
+        var prompt = ""
+        for (index, turn) in turns.enumerated() {
+            switch turn.role {
+            case "system", "user":
+                prompt += "<|im_start|>\(turn.role)\n\(turn.content)<|im_end|>\n"
+            case "assistant":
+                var reasoning = turn.reasoning
+                var content = turn.content
+                if reasoning == nil, let end = content.range(of: "</think>") {
+                    reasoning = content[..<end.lowerBound].components(separatedBy: "<think>").last
+                    content = content.components(separatedBy: "</think>").last ?? ""
+                    content = String(content.drop(while: { $0 == "\n" }))
+                }
+                prompt += "<|im_start|>assistant\n"
+                if index > lastQuery, let reasoning, !reasoning.isEmpty {
+                    let inner = reasoning.trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
+                    prompt += "<think>\n\(inner)\n</think>\n\n"
+                    content = String(content.drop(while: { $0 == "\n" }))
+                }
+                content = content.replacingOccurrences(
+                    of: #"(?m)^<tool_call>\{"#, with: "<tool_call>\n{", options: .regularExpression)
+                content = content.replacingOccurrences(
+                    of: #"(?m)\}</tool_call>$"#, with: "}\n</tool_call>", options: .regularExpression)
+                prompt += content + "<|im_end|>\n"
+            case "tool":
+                if index == 0 || turns[index - 1].role != "tool" { prompt += "<|im_start|>user" }
+                prompt += "\n\(responseOpen)\n\(turn.content)\n\(responseClose)"
+                if index + 1 == turns.count || turns[index + 1].role != "tool" { prompt += "<|im_end|>\n" }
+            default:
+                break
+            }
+        }
+        return prompt + "<|im_start|>assistant\n" + (enableThinking ? "" : "<think>\n\n</think>\n\n")
+    }
+
     public static func lfm3Prompt(messages: [[String: String]], enableThinking: Bool = true) -> String {
         let lastUser = messages.lastIndex { $0["role"] == "user" } ?? -1
         var prompt = "<|startoftext|>"

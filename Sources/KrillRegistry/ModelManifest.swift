@@ -245,6 +245,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
     case nanbeige
     case lfm3
     case laguna
+    case mellum
     /// Meta Muse Glimmer 30B (`MuseGlimmerForConditionalGeneration`, model_type
     /// "muse_glimmer"): a dense 52-layer decoder with output-GATED attention
     /// (`attn_out * sigmoid(gate_proj(x))`), a 3:1 sliding(2048)/full layer mix
@@ -308,6 +309,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
         if archLower.contains("glm4moelite") { return .glm4MoeLite }
         if archLower.contains("chatglm") || archLower.contains("glm") { return .glm }
         if archLower.contains("lfm3") { return .lfm3 }
+        if archLower.contains("mellum") { return .mellum }
         if archLower.contains("nanbeige") { return .nanbeige }
         if archLower.contains("deepseek") { return .deepseek }
         // Muse Glimmer (`MuseGlimmerForConditionalGeneration`). No substring
@@ -375,6 +377,7 @@ public enum ModelFamily: String, Codable, Sendable, CaseIterable {
         case "chatglm", "glm", "glm4_moe": return .glm
         case "lfm3": return .lfm3
         case "laguna": return .laguna
+        case "mellum": return .mellum
         case "nanbeige": return .nanbeige
         case "muse_glimmer", "muse_glimmer_text": return .museGlimmer
         case "deepseek_v3": return .deepseek

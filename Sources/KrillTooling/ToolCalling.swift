@@ -52,6 +52,7 @@ public enum ToolCalling {
         case lfm3
         case glm4MoeLite
         case laguna
+        case mellum
         case mistral
         case phi
         /// Pythonic calls: `name(arg=val)`, `tools.name(arg=val)`, and fenced
@@ -93,6 +94,7 @@ public enum ToolCalling {
             case .lfm3: return .lfm3
             case .glm4MoeLite: return .glm4MoeLite
             case .laguna: return .laguna
+            case .mellum: return .mellum
             case .mistral: return .mistral
             case .phi: return .phi
             }
@@ -110,6 +112,7 @@ public enum ToolCalling {
             case "lfm3": return .lfm3
             case "glm4_moe_lite": return .glm4MoeLite
             case "laguna", "poolside_v1": return .laguna
+            case "mellum": return .mellum
             case "mistral": return .mistral
             case "phi": return .phi
             case "pythonic": return .pythonic
@@ -130,7 +133,7 @@ public enum ToolCalling {
             return forFamily(family)
         }
 
-        public var usesToolRole: Bool { [.lfm3, .qwenXML, .glm4MoeLite, .laguna].contains(self) }
+        public var usesToolRole: Bool { [.lfm3, .qwenXML, .glm4MoeLite, .laguna, .mellum].contains(self) }
     }
 
     // Gemma 4 native tool special-token ids (added_tokens in the
@@ -185,6 +188,8 @@ public enum ToolCalling {
             return injectQwen(into: xmlToolHistory(messages), tools: tools, xml: true)
         case .laguna:
             return injectLaguna(into: messages, tools: tools)
+        case .mellum:
+            return injectQwen(into: messages, tools: tools)
         case .lfm3:
             return injectLFM3(into: messages, tools: tools, addDirective: !hadSystem)
         case .glm4MoeLite:
@@ -914,6 +919,10 @@ public enum ToolCalling {
             result = extractXML(from: text, tools: tools, callPattern: xmlToolCall, parameterPattern: xmlToolParameter)
         case .glm4MoeLite:
             result = extractXML(from: text, tools: tools, callPattern: glm4MoeLiteCall, parameterPattern: glm4MoeLiteParameter)
+        case .mellum:
+            let visible = text.drop(while: \.isWhitespace).hasPrefix("<think>")
+                ? ReasoningParser.strip(text).visible : text
+            result = extractHermes(from: visible, taggedOnly: true)
         case .mistral: result = extractMistral(from: text)
         case .phi: result = extractPhi(from: text)
         case .pythonic: result = extractPythonic(from: text, known: knownToolNames)
@@ -1452,7 +1461,7 @@ public enum ToolCalling {
         return out
     }
 
-    static func extractHermes(from text: String)
+    static func extractHermes(from text: String, taggedOnly: Bool = false)
         -> (calls: [ParsedToolCall], cleanedText: String)
     {
         var calls: [ParsedToolCall] = []
@@ -1461,7 +1470,7 @@ public enum ToolCalling {
         // For each opening sentinel, extract the first balanced JSON object
         // after it - tolerating a missing close tag, surrounding backticks,
         // and trailing punctuation (small models routinely do all three).
-        for (open, close) in pairs {
+        for (open, close) in taggedOnly ? Array(pairs.prefix(1)) : pairs {
             while let s = cleaned.range(of: open) {
                 let after = cleaned[s.upperBound...]
                 guard let (json, jsonEnd) = Self.firstJSONObject(in: after) else {
@@ -1486,7 +1495,7 @@ public enum ToolCalling {
             }
         }
 
-        if calls.isEmpty {
+        if !taggedOnly, calls.isEmpty {
             // Fenced ```json block whose object has BOTH `name` and
             // `arguments`. Requiring `arguments` avoids mistaking an echoed
             // tool *schema* (which has `parameters`/`properties`, not
@@ -1504,7 +1513,7 @@ public enum ToolCalling {
             }
         }
 
-        if calls.isEmpty {
+        if !taggedOnly, calls.isEmpty {
             // Bare JSON object with name + arguments (no sentinel).
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.hasPrefix("{"), trimmed.contains("\"arguments\""),

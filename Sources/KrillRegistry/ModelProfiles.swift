@@ -193,6 +193,14 @@ public enum ModelProfiles {
                 strengths: ["Coding", "Switchable reasoning", "Native tool calls"],
                 weaknesses: ["The 4-bit checkpoint requires about 19 GB for weights"],
                 goodFor: ["Coding agents", "Local reasoning"])
+        case .mellum:
+            return ModelProfile(
+                displayName: "Mellum2.1 Thinking", vendor: "JetBrains", released: "2026",
+                trainingCutoff: "not publicly disclosed",
+                tagline: "Coding and reasoning MoE with 12.1B parameters and 2.5B active per token.",
+                strengths: ["131,072-token context", "Native JSON tool calls"],
+                weaknesses: ["Reasoning can consume short output budgets"],
+                goodFor: ["Coding", "Reasoning", "Agentic workflows"])
         case .lfm3:
             return ModelProfile(
                 displayName: "LFM3", vendor: "Liquid AI", released: "2026",
