@@ -20,6 +20,9 @@ reverse chronological order. Versioning follows
 - Run GLM-4.7-Flash natively with `glm-4.7-flash` (about 16 GB at 4-bit),
   including its thinking template and XML tool calls in `krill code` and the
   server.
+- Run Qwen3.5 MoE models natively, starting with `ornith-1.5-35b` (about
+  19.5 GB at 4-bit), with thinking control and XML tool calls in `krill code`
+  and the server.
 
 ## [0.29.0] - 2026-11-26
 
