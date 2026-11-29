@@ -113,6 +113,10 @@ let architectureRules: [ArchitectureRule] = [
         id: "lfm3",
         matches: { arch, mt in arch.contains("lfm3") || mt == "lfm3" },
         action: .load { try loadLFM3(configData: $0, directory: $1) }),
+    ArchitectureRule(
+        id: Glm4MoeLiteConfig.modelType,
+        matches: { arch, mt in arch.contains("glm4moelite") || mt == Glm4MoeLiteConfig.modelType },
+        action: .load { try loadGlm4MoeLite(configData: $0, directory: $1) }),
 
     ArchitectureRule(
         id: "gemma4",

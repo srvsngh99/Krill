@@ -169,6 +169,14 @@ public enum ModelProfiles {
                 strengths: ["Strong reasoning (GLM-Z1)", "Good coding", "Bilingual"],
                 weaknesses: ["32B is tight on a 24GB box", "Flagship GLM-4.5+ are MoE and far larger"],
                 goodFor: ["Reasoning", "Coding", "Bilingual chat"])
+        case .glm4MoeLite:
+            return ModelProfile(
+                displayName: "GLM-4.7-FLASH", vendor: "Z.ai", released: "Jan 2026",
+                trainingCutoff: "not publicly disclosed",
+                tagline: "Sparse text decoder with latent attention and optional reasoning.",
+                strengths: ["202,752-token model context", "Native XML tool calls"],
+                weaknesses: ["The 4-bit checkpoint requires roughly 17 GB for weights"],
+                goodFor: ["Coding and agents", "Bilingual chat"])
         case .lfm3:
             return ModelProfile(
                 displayName: "LFM3", vendor: "Liquid AI", released: "2026",
