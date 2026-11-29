@@ -23,6 +23,9 @@ reverse chronological order. Versioning follows
 - Run Qwen3.5 MoE models natively, starting with `ornith-1.5-35b` (about
   19.5 GB at 4-bit), with thinking control and XML tool calls in `krill code`
   and the server.
+- Run Poolside's Laguna-XS.2 natively with `laguna-xs.2` (about 19 GB at
+  4-bit), with its reasoning switch and native tool calls in `krill code` and
+  the server.
 
 ## [0.29.0] - 2026-11-26
 

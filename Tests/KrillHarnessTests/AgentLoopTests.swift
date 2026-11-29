@@ -179,6 +179,23 @@ final class AgentLoopTests: XCTestCase {
         ])
     }
 
+    func testLagunaXMLCallFeedsBackNativeToolTurn() async {
+        let call = "<think>Check.</think><tool_call>inspect\n"
+            + "<arg_key>command</arg_key><arg_value>123</arg_value></tool_call>"
+        let generator = MockGenerator(toolFormat: .laguna, responses: [call, "Found it."])
+        let loop = AgentLoop(
+            generator: generator, tools: ToolRegistry([StubTool(name: "inspect", reply: "Item 123")]))
+        let transcript = await loop.run(user: "Inspect item 123.")
+        let history = await generator.recordedMessages()
+
+        XCTAssertEqual(transcript.finalText, "Found it.")
+        XCTAssertEqual(transcript.steps.first?.toolCalls.first?.argumentsJSON, #"{"command":"123"}"#)
+        XCTAssertEqual(Array(history.suffix(2)), [
+            ["role": "assistant", "content": call],
+            ["role": "tool", "content": "Item 123"],
+        ])
+    }
+
     func testToolNameConstraintDynamicallyDispatchesThroughExistential() async {
         let generator = ToolNameDispatchGenerator()
         let loop = AgentLoop(

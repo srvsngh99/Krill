@@ -93,6 +93,8 @@ public enum ModelCapabilities {
             // Native tool template + parser (injectMistral/extractMistral,
             // injectPhi/extractPhi) - advertise tools so they can go agentic.
             return [.textGeneration, .tools]
+        case .laguna:
+            return [.textGeneration, .moe, .tools]
         case .llama, .qwen, .qwen35MoE, .lfm3, .glm4MoeLite:
             return [.textGeneration, .tools]
         case .nanbeige:
@@ -234,7 +236,7 @@ public enum ModelCapabilities {
             // is also unparsed — see `chatTemplate` — so `.tools` stays off.
             // Regenerate the gate with `tools/verify_muse_glimmer_parity.py`.
             return .experimental
-        case .lfm3, .glm4MoeLite, .qwen35MoE:
+        case .lfm3, .glm4MoeLite, .qwen35MoE, .laguna:
             return .experimental
         case .qwen35:
             // Ornith-9B (qwen3_5): the native GatedDeltaNet + full-attention

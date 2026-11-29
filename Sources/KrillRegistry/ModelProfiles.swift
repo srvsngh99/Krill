@@ -185,6 +185,14 @@ public enum ModelProfiles {
                 strengths: ["202,752-token model context", "Native XML tool calls"],
                 weaknesses: ["The 4-bit checkpoint requires roughly 17 GB for weights"],
                 goodFor: ["Coding and agents", "Bilingual chat"])
+        case .laguna:
+            return ModelProfile(
+                displayName: "Laguna-XS.2", vendor: "Poolside", released: "2026",
+                trainingCutoff: "not publicly disclosed",
+                tagline: "33B mixture of experts with about 3B active parameters per token.",
+                strengths: ["Coding", "Switchable reasoning", "Native tool calls"],
+                weaknesses: ["The 4-bit checkpoint requires about 19 GB for weights"],
+                goodFor: ["Coding agents", "Local reasoning"])
         case .lfm3:
             return ModelProfile(
                 displayName: "LFM3", vendor: "Liquid AI", released: "2026",

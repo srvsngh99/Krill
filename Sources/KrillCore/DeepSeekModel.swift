@@ -239,7 +239,12 @@ final class DeepSeekYaRNRoPE {
     let freqs: MLXArray
     let mscale: Float
 
-    init(dim: Int, base: Float, scaling: DeepSeekRopeScaling) {
+    private let dimensions: Int
+    private let traditional: Bool
+
+    init(dim: Int, base: Float, scaling: DeepSeekRopeScaling, traditional: Bool = true) {
+        self.dimensions = dim
+        self.traditional = traditional
         let factor = scaling.factor
         // mscale applied to the rotated activations before rope.
         self.mscale = yarnGetMscale(factor, scaling.mscale)
@@ -273,9 +278,19 @@ final class DeepSeekYaRNRoPE {
 
     /// Apply YaRN rope to `x` (`[..., L, dim]`) at a scalar position offset.
     func callAsFunction(_ x: MLXArray, offset: Int) -> MLXArray {
-        let scaled = mscale != 1.0 ? (mscale * x) : x
+        var scaled = x
+        if mscale != 1.0 {
+            if dimensions == x.dim(-1) {
+                scaled = mscale * x
+            } else {
+                scaled = concatenated([
+                    mscale * x[.ellipsis, 0 ..< dimensions],
+                    x[.ellipsis, dimensions...],
+                ], axis: -1)
+            }
+        }
         return MLXFast.RoPE(
-            scaled, dimensions: x.dim(-1), traditional: true,
+            scaled, dimensions: dimensions, traditional: traditional,
             base: nil, scale: 1.0, offset: offset, freqs: freqs)
     }
 
