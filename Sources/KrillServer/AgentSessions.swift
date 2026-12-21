@@ -40,12 +40,31 @@ struct ServerHarnessGenerator: HarnessGenerator {
             maxTokens: maxTokens)
     }
 
+    func complete(
+        messages: [[String: String]],
+        constrainingToolNames toolNames: [String],
+        escalateThinking: Bool
+    ) async -> String {
+        let sentinels = ToolCallSentinels.sentinels(for: toolFormat)
+        let format: OutputFormat? = (!sentinels.isEmpty && !toolNames.isEmpty)
+            ? .toolNames(
+                sentinels: sentinels,
+                nameKey: ToolCallSentinels.nameKey(for: toolFormat),
+                names: toolNames)
+            : nil
+        let budget = escalateThinking ? min(maxTokens, 2048) : maxTokens
+        return await generate(
+            messages: messages, format: format, maxTokens: budget,
+            enableThinking: escalateThinking ? true : nil)
+    }
+
     func completeConstrained(messages: [[String: String]], jsonSchema: String) async -> String {
         await generate(messages: messages, format: .jsonSchemaCompact(jsonSchema), maxTokens: 256)
     }
 
     private func generate(
-        messages: [[String: String]], format: OutputFormat?, maxTokens: Int
+        messages: [[String: String]], format: OutputFormat?, maxTokens: Int,
+        enableThinking: Bool? = nil
     ) async -> String {
         // One queue slot per completion (not per run), so chat requests can
         // interleave between agent turns instead of stalling behind a long run.
@@ -55,7 +74,8 @@ struct ServerHarnessGenerator: HarnessGenerator {
             return "Error: server busy (generation queue full); try again shortly."
         }
         let (stream, _) = engine.generate(
-            messages: messages, params: .greedy, maxTokens: maxTokens, format: format)
+            messages: messages, params: .greedy, maxTokens: maxTokens,
+            format: format, enableThinking: enableThinking)
         var out = ""
         for await event in stream {
             if Task.isCancelled { break }

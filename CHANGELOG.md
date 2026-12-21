@@ -29,6 +29,10 @@ reverse chronological order. Versioning follows
 - Run JetBrains Mellum2.1 Thinking natively from a local MLX checkpoint (for
   example the 6-bit `mlx-community/Mellum2.1-12B-A2.5B-Thinking-6bit`), with its
   thinking template and JSON tool calls in `krill code` and the server.
+- Fast post-edit static syntax checks (JSON, Python, Swift, JS/MJS, standalone
+  Rust) in `krill code` file-editing tools (`write_file`, `edit_file`,
+  `multi_edit`), plus automatic single-turn thinking escalation in `AgentLoop`
+  after any tool call fails.
 
 ### Changed
 

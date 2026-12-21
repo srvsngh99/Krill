@@ -835,4 +835,57 @@ final class AgentLoopTests: XCTestCase {
 
         XCTAssertEqual(t.steps[0].toolCalls[0].argumentsJSON, #"{"command":"ls /tmp/a"}"#)
     }
+
+    func testThinkingEscalatesOnlyAfterToolError() async {
+        let gen = EscalationMockGenerator(responses: [
+            hermesCall("edit_file", #"{"command":"bad"}"#),
+            hermesCall("edit_file", #"{"command":"good"}"#),
+            "fixed",
+        ])
+        let loop = AgentLoop(generator: gen, tools: ToolRegistry([FailsOnceEditTool()]))
+        let t = await loop.run(user: "fix it")
+
+        XCTAssertEqual(t.finalText, "fixed")
+        let flags = await gen.recordedEscalations()
+        XCTAssertEqual(flags, [false, true, false])
+    }
+
+    func testThinkingEscalationCanBeDisabled() async {
+        let gen = EscalationMockGenerator(responses: [
+            hermesCall("edit_file", #"{"command":"bad"}"#),
+            "done",
+        ])
+        let loop = AgentLoop(
+            generator: gen, tools: ToolRegistry([FailsOnceEditTool()]),
+            escalateThinkingOnError: false)
+        _ = await loop.run(user: "fix it")
+
+        let flags = await gen.recordedEscalations()
+        XCTAssertEqual(flags, [false, false])
+    }
+}
+
+private actor EscalationMockGenerator: HarnessGenerator {
+    nonisolated let toolFormat: ToolCalling.ToolFormat = .hermes
+    private let responses: [String]
+    private var idx = 0
+    private var escalations: [Bool] = []
+
+    init(responses: [String]) { self.responses = responses }
+
+    func complete(messages: [[String: String]]) async -> String {
+        defer { idx += 1 }
+        return idx < responses.count ? responses[idx] : "done"
+    }
+
+    func complete(
+        messages: [[String: String]],
+        constrainingToolNames toolNames: [String],
+        escalateThinking: Bool
+    ) async -> String {
+        escalations.append(escalateThinking)
+        return await complete(messages: messages)
+    }
+
+    func recordedEscalations() async -> [Bool] { escalations }
 }

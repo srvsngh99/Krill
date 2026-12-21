@@ -81,6 +81,35 @@ struct EngineGenerator: HarnessGenerator {
         return Self.annotatingTruncation(text, stats: s)
     }
 
+    func complete(
+        messages: [[String: String]],
+        constrainingToolNames toolNames: [String],
+        escalateThinking: Bool
+    ) async -> String {
+        guard escalateThinking else {
+            return toolNames.isEmpty
+                ? await complete(messages: messages)
+                : await complete(messages: messages, constrainingToolNames: toolNames)
+        }
+        let sentinels = ToolCallSentinels.sentinels(for: toolFormat)
+        let format: OutputFormat? = (!sentinels.isEmpty && !toolNames.isEmpty)
+            ? .toolNames(
+                sentinels: sentinels,
+                nameKey: ToolCallSentinels.nameKey(for: toolFormat),
+                names: toolNames)
+            : nil
+        await GenerationGate.shared.acquire()
+        defer { GenerationGate.shared.release() }
+        let (stream, stats) = engine.generate(
+            messages: messages, params: .greedy, maxTokens: min(maxTokens, 2048),
+            imageData: imageData.first, format: format, imagesData: imageData,
+            enableThinking: true, reasoningEffort: reasoningEffort)
+        let text = await collect(stream)
+        let s = stats()
+        if let s { onStats?(s) }
+        return Self.annotatingTruncation(text, stats: s)
+    }
+
     func completeConstrained(messages: [[String: String]], jsonSchema: String) async -> String {
         // Grammar-constrain decoding to a JSON object matching the tool's
         // parameter schema, so a small model cannot omit required fields.
