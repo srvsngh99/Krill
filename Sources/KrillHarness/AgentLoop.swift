@@ -126,6 +126,8 @@ public struct AgentLoop: Sendable {
     public let gate: (any PermissionGate)?
     /// Optional local session transcript (`~/.krill/sessions`). Nil records nothing.
     public let recorder: SessionRecorder?
+    /// Escalate a single turn to bounded thinking after any tool call fails.
+    public let escalateThinkingOnError: Bool
 
     public init(
         generator: any HarnessGenerator,
@@ -135,7 +137,8 @@ public struct AgentLoop: Sendable {
         permission: PermissionPolicy = PermissionPolicy(),
         permissionBox: PermissionBox? = nil,
         gate: (any PermissionGate)? = nil,
-        recorder: SessionRecorder? = nil
+        recorder: SessionRecorder? = nil,
+        escalateThinkingOnError: Bool = true
     ) {
         self.recorder = recorder
         self.generator = generator
@@ -145,6 +148,7 @@ public struct AgentLoop: Sendable {
         self.permission = permission
         self.permissionBox = permissionBox
         self.gate = gate
+        self.escalateThinkingOnError = escalateThinkingOnError
     }
 
     /// Run the loop to completion. Pass `onEvent` to observe progress live (the
@@ -197,6 +201,7 @@ public struct AgentLoop: Sendable {
         let maxToolCalls = maxIterations * 4
 
         var iteration = 0
+        var escalateNextTurn = false
         while true {
             // Cooperative cancellation: when the enclosing Task is cancelled
             // (the `code` TUI does this on Ctrl-C), stop between turns rather
@@ -212,15 +217,12 @@ public struct AgentLoop: Sendable {
             }
             iteration += 1
 
-            // Constrain the tool-name slot at sampling time so an unknown tool
-            // name cannot be produced (layer 0 of 3; see `resolvedCall` for the
-            // recovery layers that cover backends and families this cannot).
-            // Gated on the same flag as the repair passes: `--no-constrain-args`
-            // means "no grammar in my tool calls", and it would be surprising for
-            // it to leave a mask installed on every decode.
-            let output = constrainToolArgs
-                ? await generator.complete(messages: messages, constrainingToolNames: tools.names)
-                : await generator.complete(messages: messages)
+            let offeredNames = constrainToolArgs ? tools.names : []
+            let output = await generator.complete(
+                messages: messages,
+                constrainingToolNames: offeredNames,
+                escalateThinking: escalateThinkingOnError && escalateNextTurn)
+            escalateNextTurn = false
             if Task.isCancelled {
                 cancelled = true
                 break
@@ -376,6 +378,7 @@ public struct AgentLoop: Sendable {
                     "content": "Tool result (\(call.name)):\nNot run: the turn was stopped before this call.",
                 ])
             }
+            escalateNextTurn = invocations.contains { $0.result.isError }
             steps.append(AgentStep(assistantText: visible, toolCalls: invocations))
         }
 

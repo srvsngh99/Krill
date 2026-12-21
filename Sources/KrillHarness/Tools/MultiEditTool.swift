@@ -56,10 +56,12 @@ public struct MultiEditTool: Tool {
         let hunks = FileToolSupport.unifiedDiff(old: originalText, new: text)
         let stat = FileToolSupport.diffstat(hunks: hunks)
         let preview = FileToolSupport.compactPreview(hunks: hunks)
+        let verifyError = await FileToolSupport.verifyEditedFile(url)
+        let verifyNote = verifyError.map { "\n\nPost-edit check failed:\n\($0)" } ?? ""
         return ToolResult(
             content: "Applied \(edits.count) edit(s) to \(displayPath) (\(stat), \(total) replacement(s))."
-                + (preview.isEmpty ? "" : "\n" + preview),
-            isError: false,
+                + (preview.isEmpty ? "" : "\n" + preview) + verifyNote,
+            isError: verifyError != nil,
             display: .diff(path: displayPath, hunks: hunks))
     }
 }

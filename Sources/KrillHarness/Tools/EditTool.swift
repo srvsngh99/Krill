@@ -45,10 +45,12 @@ public struct EditTool: Tool {
             let hunks = FileToolSupport.unifiedDiff(old: text, new: updated)
             let stat = FileToolSupport.diffstat(hunks: hunks)
             let preview = FileToolSupport.compactPreview(hunks: hunks)
+            let verifyError = await FileToolSupport.verifyEditedFile(url)
+            let verifyNote = verifyError.map { "\n\nPost-edit check failed:\n\($0)" } ?? ""
             return ToolResult(
                 content: "Edited \(path) (\(stat), \(count) replacement(s))."
-                    + (preview.isEmpty ? "" : "\n" + preview),
-                isError: false,
+                    + (preview.isEmpty ? "" : "\n" + preview) + verifyNote,
+                isError: verifyError != nil,
                 display: .diff(path: path, hunks: hunks))
         }
     }

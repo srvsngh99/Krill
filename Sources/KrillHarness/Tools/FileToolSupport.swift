@@ -235,4 +235,101 @@ enum FileToolSupport {
         let prefix = base.hasSuffix("/") ? base : base + "/"
         return p.hasPrefix(prefix) ? String(p.dropFirst(prefix.count)) : p
     }
+
+    /// Fast static syntax check after a file write/edit; nil when valid or unsupported.
+    static func verifyEditedFile(_ url: URL) async -> String? {
+        let ext = url.pathExtension.lowercased()
+        if ext == "json" {
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            do {
+                _ = try JSONSerialization.jsonObject(with: data)
+                return nil
+            } catch {
+                return "Invalid JSON: \(error.localizedDescription)"
+            }
+        }
+        let args: [String]
+        switch ext {
+        case "py":
+            args = ["python3", "-m", "py_compile", url.path]
+        case "swift":
+            args = ["swiftc", "-parse", url.path]
+        case "js", "mjs":
+            args = ["node", "--check", url.path]
+        case "rs":
+            guard !hasAncestorFile(named: "Cargo.toml", from: url) else { return nil }
+            args = ["rustc", "--edition=2021", "--crate-type=lib", "--emit=metadata", "-o", "/dev/null", url.path]
+        default:
+            return nil
+        }
+        return await runStaticCheck(args: args)
+    }
+
+    private static func hasAncestorFile(named filename: String, from url: URL) -> Bool {
+        var dir = url.deletingLastPathComponent()
+        while dir.path != "/" {
+            if FileManager.default.fileExists(atPath: dir.appendingPathComponent(filename).path) {
+                return true
+            }
+            let parent = dir.deletingLastPathComponent()
+            if parent.path == dir.path { break }
+            dir = parent
+        }
+        return false
+    }
+
+    private static func runStaticCheck(args: [String], timeout: TimeInterval = 10) async -> String? {
+        await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+                proc.arguments = args
+                let pipe = Pipe()
+                proc.standardInput = FileHandle.nullDevice
+                proc.standardOutput = pipe
+                proc.standardError = pipe
+                do {
+                    try proc.run()
+                } catch {
+                    cont.resume(returning: nil)
+                    return
+                }
+                let box = CheckOutputBox()
+                let eof = DispatchSemaphore(value: 0)
+                pipe.fileHandleForReading.readabilityHandler = { h in
+                    let chunk = h.availableData
+                    if chunk.isEmpty {
+                        h.readabilityHandler = nil
+                        eof.signal()
+                    } else {
+                        box.append(chunk)
+                    }
+                }
+                let done = DispatchSemaphore(value: 0)
+                proc.terminationHandler = { _ in done.signal() }
+                if done.wait(timeout: .now() + timeout) == .timedOut {
+                    proc.terminate()
+                    pipe.fileHandleForReading.readabilityHandler = nil
+                    cont.resume(returning: nil)
+                    return
+                }
+                _ = eof.wait(timeout: .now() + 1)
+                pipe.fileHandleForReading.readabilityHandler = nil
+                // Exit 127 means the compiler binary is absent; fail open.
+                if proc.terminationStatus == 0 || proc.terminationStatus == 127 {
+                    cont.resume(returning: nil)
+                    return
+                }
+                let text = String(decoding: box.data(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                cont.resume(returning: text.isEmpty ? "Syntax check failed (exit \(proc.terminationStatus))." : String(text.suffix(600)))
+            }
+        }
+    }
+}
+
+private final class CheckOutputBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buf = Data()
+    func append(_ d: Data) { lock.lock(); buf.append(d); lock.unlock() }
+    func data() -> Data { lock.lock(); defer { lock.unlock() }; return buf }
 }

@@ -320,4 +320,33 @@ final class FileToolsTests: XCTestCase {
         XCTAssertFalse(r.isError)
         XCTAssertTrue(r.content.contains("No matches"), r.content)
     }
+
+    // MARK: post-edit static verifier
+
+    func testWriteInvalidJSONFlagsPostEditError() async {
+        let bad = await WriteTool().run(argumentsJSON: args(["path": path("bad.json"), "content": "{broken"]))
+        XCTAssertTrue(bad.isError)
+        XCTAssertTrue(bad.content.contains("Post-edit check failed"), bad.content)
+
+        let good = await WriteTool().run(argumentsJSON: args(["path": path("good.json"), "content": #"{"ok":true}"#]))
+        XCTAssertFalse(good.isError, good.content)
+    }
+
+    func testEditInvalidPythonFlagsPostEditError() async throws {
+        try write("calc.py", "def add(a, b):\n    return a + b\n")
+        let bad = await EditTool().run(argumentsJSON: args([
+            "path": path("calc.py"),
+            "old_string": "def add(a, b):",
+            "new_string": "def add(a, b)",
+        ]))
+        XCTAssertTrue(bad.isError)
+        XCTAssertTrue(bad.content.contains("Post-edit check failed"), bad.content)
+
+        let fixed = await EditTool().run(argumentsJSON: args([
+            "path": path("calc.py"),
+            "old_string": "def add(a, b)",
+            "new_string": "def add(a, b):",
+        ]))
+        XCTAssertFalse(fixed.isError, fixed.content)
+    }
 }
