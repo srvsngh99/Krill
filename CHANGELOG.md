@@ -9,6 +9,8 @@ reverse chronological order. Versioning follows
 > Merged and awaiting a release. See [`docs/RELEASING.md`](docs/RELEASING.md)
 > for the pending-work ledger and the release procedure.
 
+## [0.30.0] - 2026-12-22
+
 ### Added
 
 - Fine-tune installed reader decision models on choice, abstention, and yes/no

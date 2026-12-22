@@ -4,10 +4,10 @@
 class Krill < Formula
   desc "Local LLM engine and coding agent in one Mac-native binary"
   homepage "https://github.com/srvsngh99/Krill"
-  url "https://github.com/srvsngh99/Krill/releases/download/v0.29.0/krill-0.29.0-arm64-apple-macos.tar.gz"
-  sha256 "5d582d1268570098723f34fc5e11b1e3a131cbd4f6d76fa8a7666787db2fade9"
+  url "https://github.com/srvsngh99/Krill/releases/download/v0.30.0/krill-0.30.0-arm64-apple-macos.tar.gz"
+  sha256 "1e9ab175e82d794abeb48bba99368630841bf2d0e151773d67678e4878e80d6e"
   license "MIT"
-  version "0.29.0"
+  version "0.30.0"
 
   depends_on :macos
   depends_on arch: :arm64
