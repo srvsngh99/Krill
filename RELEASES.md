@@ -7,6 +7,10 @@ lives in [`CHANGELOG.md`](CHANGELOG.md), and install/usage lives in the
 
 ---
 
+## v0.30.0 - 2026-12-22
+**Five new model families, `krill tune`, post-edit syntax checks, and MLX 0.32.4.**
+Krill now runs LFM3 (`lfm3-1.7b`), GLM-4.7-Flash (`glm-4.7-flash`), Qwen3.5 MoE (`ornith-1.5-35b`), Laguna-XS.2 (`laguna-xs.2`), and JetBrains Mellum2.1 Thinking (from a local MLX checkpoint) natively, with reasoning controls and tool calling in `krill code` and the server. Reader decision models can now be fine-tuned locally with `krill tune` or `POST /v1/tune`, installing each accepted tune with a before-and-after evaluation report. In `krill code`, file-editing tools now run fast post-edit static syntax checks (JSON, Python, Swift, JS/MJS, standalone Rust) and the agent loop automatically escalates to a single thinking turn after a tool failure. Krill also moves to mlx-swift 0.33.0 (MLX 0.32.4); building from source now requires Swift 6.3 (Xcode 26.4 or later).
+
 ## v0.29.0 - 2026-11-26
 **Four more decision models, and Ollama's System One API.**
 Krill now runs Amber 0.4B v2, GLiDE 0.4B, DM-JEPA 1.1 and Espresso 380M natively, alongside its own decision model. Install one with `krill pull` (for example `krill pull MLukauskas/amber-0.4b-v2`) and use it with `krill decide`, `POST /v1/decide` or `POST /v1/systemone`. `POST /v1/systemone` answers choice, yes / no and score questions with an installed Krill decision model, in the same request and response shape as Ollama's endpoint, so clients built for it work against Krill unchanged. Malformed `keep_alive` values now fall back to the default instead of being half-read.
